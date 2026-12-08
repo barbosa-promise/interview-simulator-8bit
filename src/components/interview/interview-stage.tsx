@@ -1,0 +1,558 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { z } from "zod";
+import type { StoredSessionBundle } from "@/adapters/client-store/session-storage";
+import { OfficeScene } from "@/components/pixel/office-scene";
+import { RetroDialogBox } from "@/components/pixel/retro-dialog-box";
+import { RetroScorecard } from "@/components/scorecard/retro-scorecard";
+import {
+	EvaluationReportSchema,
+	type EvaluationReport,
+} from "@/domain/evaluation";
+import { parseTurnId } from "@/domain/ids";
+import type { JobPosting } from "@/domain/job";
+import {
+	InterviewerExpressionSchema,
+	type InterviewerExpression,
+	type InterviewerPersona,
+} from "@/domain/persona";
+import {
+	InterviewPhaseSchema,
+	InterviewSessionSchema,
+	InterviewTurnSchema,
+	reduceSession,
+	type InterviewPhase,
+	type InterviewSession,
+	type InterviewTurn,
+} from "@/domain/session";
+import { PhaseHud } from "./phase-hud";
+
+export interface InterviewStageProps {
+	initialSession: InterviewSession;
+	job: JobPosting;
+	persona: InterviewerPersona;
+	initialTurns: readonly InterviewTurn[];
+	initialReport: EvaluationReport | null;
+	onBundleChange?: (bundle: StoredSessionBundle) => void;
+}
+
+const SseEventSchema = z.discriminatedUnion("type", [
+	z.object({
+		type: z.literal("token"),
+		data: z.object({ token: z.string() }),
+	}),
+	z.object({
+		type: z.literal("expression"),
+		data: z.object({ expression: InterviewerExpressionSchema }),
+	}),
+	z.object({
+		type: z.literal("phase"),
+		data: z.object({ phase: InterviewPhaseSchema }),
+	}),
+	z.object({
+		type: z.literal("done"),
+		data: z.object({
+			session: InterviewSessionSchema,
+			candidateTurn: InterviewTurnSchema,
+			interviewerTurn: InterviewTurnSchema,
+			idempotent: z.boolean(),
+		}),
+	}),
+	z.object({
+		type: z.literal("error"),
+		data: z.object({
+			code: z.string(),
+			message: z.string(),
+		}),
+	}),
+]);
+
+type ParsedSseEvent = z.infer<typeof SseEventSchema>;
+
+function parseSseChunk(rawEvent: string): ParsedSseEvent | null {
+	const lines = rawEvent.split(/\r?\n/);
+	let eventName = "";
+	const dataLines: string[] = [];
+
+	for (const line of lines) {
+		if (line.startsWith("event:")) {
+			eventName = line.slice("event:".length).trim();
+		} else if (line.startsWith("data:")) {
+			dataLines.push(line.slice("data:".length).trim());
+		}
+	}
+
+	if (!eventName || dataLines.length === 0) {
+		return null;
+	}
+
+	let parsedJson: unknown;
+	try {
+		parsedJson = JSON.parse(dataLines.join("\n"));
+	} catch {
+		return null;
+	}
+
+	const result = SseEventSchema.safeParse({
+		type: eventName,
+		data: parsedJson,
+	});
+	return result.success ? result.data : null;
+}
+
+function getLatestInterviewerMessage(
+	turns: readonly InterviewTurn[],
+	fallbackOpening: string,
+): string {
+	for (let i = turns.length - 1; i >= 0; i -= 1) {
+		const turn = turns[i];
+		if (turn && turn.speaker === "interviewer") {
+			return turn.content;
+		}
+	}
+	return fallbackOpening;
+}
+
+function getSessionHudState(session: InterviewSession): {
+	phase: InterviewPhase;
+	turnCount: number;
+	maxTurns: number;
+	expression: InterviewerExpression;
+	isCompleted: boolean;
+} {
+	switch (session.kind) {
+		case "in_progress":
+			return {
+				phase: session.phase,
+				turnCount: session.turnCount,
+				maxTurns: session.maxTurns,
+				expression: session.currentExpression,
+				isCompleted: false,
+			};
+		case "completed":
+			return {
+				phase: "closing",
+				turnCount: 0,
+				maxTurns: 1,
+				expression: "neutral",
+				isCompleted: true,
+			};
+		default: {
+			const _exhaustive: never = session;
+			return _exhaustive;
+		}
+	}
+}
+
+function completeSessionWithReport(
+	session: InterviewSession,
+	report: EvaluationReport,
+): InterviewSession {
+	let completedSession: InterviewSession;
+	switch (session.kind) {
+		case "completed":
+			completedSession = session;
+			break;
+		case "in_progress": {
+			const completeResult = reduceSession(session, {
+				kind: "complete",
+				completedAtIso: report.createdAtIso,
+			});
+			switch (completeResult.kind) {
+				case "ok":
+					completedSession = completeResult.session;
+					break;
+				case "err":
+					return session;
+				default: {
+					const _exhaustiveComplete: never = completeResult;
+					return _exhaustiveComplete;
+				}
+			}
+			break;
+		}
+		default: {
+			const _exhaustiveSession: never = session;
+			return _exhaustiveSession;
+		}
+	}
+
+	const attachResult = reduceSession(completedSession, {
+		kind: "attach_report",
+		reportId: report.id,
+	});
+	switch (attachResult.kind) {
+		case "ok":
+			return attachResult.session;
+		case "err":
+			return completedSession;
+		default: {
+			const _exhaustiveAttach: never = attachResult;
+			return _exhaustiveAttach;
+		}
+	}
+}
+
+export function InterviewStage({
+	initialSession,
+	job,
+	persona,
+	initialTurns,
+	initialReport,
+	onBundleChange,
+}: InterviewStageProps) {
+	const [session, setSession] = useState<InterviewSession>(initialSession);
+	const [turns, setTurns] = useState<readonly InterviewTurn[]>(initialTurns);
+	const [report, setReport] = useState<EvaluationReport | null>(initialReport);
+
+	const initialHud = getSessionHudState(initialSession);
+	const [expression, setExpression] = useState<InterviewerExpression>(
+		initialHud.expression,
+	);
+	const [phase, setPhase] = useState<InterviewPhase>(initialHud.phase);
+
+	const [candidateInput, setCandidateInput] = useState("");
+	const [streamingMessage, setStreamingMessage] = useState<string | null>(null);
+	const [isStreaming, setIsStreaming] = useState(false);
+	const [isEvaluating, setIsEvaluating] = useState(false);
+	const [errorMessage, setErrorMessage] = useState<string | null>(null);
+	const [historyOpen, setHistoryOpen] = useState(false);
+
+	if (report) {
+		return (
+			<RetroScorecard
+				report={report}
+				job={job}
+				interviewerName={persona.displayName}
+			/>
+		);
+	}
+
+	const hudState = getSessionHudState(session);
+	const latestInterviewerMessage =
+		streamingMessage !== null
+			? streamingMessage
+			: getLatestInterviewerMessage(turns, persona.openingQuestion);
+
+	async function handleSubmitTurn(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		const trimmed = candidateInput.trim();
+		if (!trimmed || isStreaming || isEvaluating) {
+			return;
+		}
+
+		setErrorMessage(null);
+		setIsStreaming(true);
+		setStreamingMessage("");
+
+		const currentSession = session;
+		const currentTurns = turns;
+		const clientTurnId = crypto.randomUUID();
+		const optimisticCandidateTurn: InterviewTurn = {
+			speaker: "candidate",
+			id: parseTurnId(`turn_${clientTurnId}`),
+			sessionId: currentSession.id,
+			turnIndex: currentTurns.length,
+			phase,
+			content: trimmed,
+			createdAtIso: new Date().toISOString(),
+		};
+
+		setTurns([...currentTurns, optimisticCandidateTurn]);
+		setCandidateInput("");
+
+		let didCommit = false;
+		try {
+			const response = await fetch(
+				`/api/sessions/${currentSession.id}/turns`,
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						job,
+						persona,
+						session: currentSession,
+						turns: currentTurns,
+						clientTurnId,
+						candidateMessage: trimmed,
+					}),
+				},
+			);
+
+			if (!response.ok || !response.body) {
+				const errBody = await response.json().catch(() => null);
+				const msg =
+					errBody && typeof errBody.error === "string"
+						? errBody.error
+						: `Erro ao enviar resposta (${response.status}).`;
+				throw new Error(msg);
+			}
+
+			const reader = response.body.getReader();
+			const decoder = new TextDecoder();
+			let buffer = "";
+			let accumulated = "";
+
+			while (true) {
+				const { done, value } = await reader.read();
+				if (done) {
+					break;
+				}
+				buffer += decoder.decode(value, { stream: true });
+				const parts = buffer.split(/\r?\n\r?\n/);
+				buffer = parts.pop() ?? "";
+
+				for (const part of parts) {
+					const parsed = parseSseChunk(part);
+					if (!parsed) {
+						continue;
+					}
+
+					switch (parsed.type) {
+						case "token":
+							accumulated += parsed.data.token;
+							setStreamingMessage(accumulated);
+							break;
+						case "expression":
+							setExpression(parsed.data.expression);
+							break;
+						case "phase":
+							setPhase(parsed.data.phase);
+							break;
+						case "done": {
+							const nextSession = parsed.data.session;
+							const nextTurns = [
+								...currentTurns,
+								parsed.data.candidateTurn,
+								parsed.data.interviewerTurn,
+							];
+							didCommit = true;
+							setSession(nextSession);
+							const nextHud = getSessionHudState(nextSession);
+							setPhase(nextHud.phase);
+							setExpression(nextHud.expression);
+							setTurns(nextTurns);
+							setStreamingMessage(null);
+							onBundleChange?.({
+								job,
+								persona,
+								session: nextSession,
+								turns: nextTurns,
+								report,
+							});
+							break;
+						}
+						case "error":
+							throw new Error(parsed.data.message);
+						default: {
+							const _exhaustive: never = parsed;
+							return _exhaustive;
+						}
+					}
+				}
+			}
+		} catch (error) {
+			if (!didCommit) {
+				setTurns(currentTurns);
+			}
+			setErrorMessage(
+				error instanceof Error
+					? error.message
+					: "Erro inesperado durante a entrevista.",
+			);
+			setStreamingMessage(null);
+		} finally {
+			setIsStreaming(false);
+		}
+	}
+
+	async function handleEvaluate() {
+		if (isStreaming || isEvaluating) {
+			return;
+		}
+		setErrorMessage(null);
+		setIsEvaluating(true);
+		try {
+			const response = await fetch(`/api/sessions/${session.id}/evaluate`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					job,
+					persona,
+					session,
+					turns,
+				}),
+			});
+			const payload: unknown = await response.json().catch(() => null);
+			if (!response.ok) {
+				const msg =
+					payload &&
+					typeof payload === "object" &&
+					"error" in payload &&
+					typeof payload.error === "string"
+						? payload.error
+						: `Falha ao avaliar sessão (${response.status}).`;
+				throw new Error(msg);
+			}
+
+			const parsedReport = EvaluationReportSchema.safeParse(payload);
+			if (!parsedReport.success) {
+				throw new Error("Formato de relatório inválido retornado pela API.");
+			}
+			const nextSession = completeSessionWithReport(session, parsedReport.data);
+			setSession(nextSession);
+			setReport(parsedReport.data);
+			onBundleChange?.({
+				job,
+				persona,
+				session: nextSession,
+				turns,
+				report: parsedReport.data,
+			});
+		} catch (error) {
+			setErrorMessage(
+				error instanceof Error
+					? error.message
+					: "Erro inesperado ao gerar avaliação.",
+			);
+		} finally {
+			setIsEvaluating(false);
+		}
+	}
+
+	return (
+		<div className="space-y-4">
+			<OfficeScene
+				appearance={persona.appearance}
+				expression={expression}
+				isSpeaking={isStreaming}
+				className="max-w-[440px] mx-auto"
+			/>
+
+			<PhaseHud
+				currentPhase={phase}
+				turnCount={hudState.turnCount}
+				maxTurns={hudState.maxTurns}
+				isCompleted={hudState.isCompleted}
+			/>
+
+			<RetroDialogBox
+				speakerName={persona.displayName}
+				speakerTitle={persona.roleTitle}
+			>
+				<p className="whitespace-pre-wrap">
+					{latestInterviewerMessage}
+					{isStreaming ? (
+						<span className="inline-block w-2 h-5 ml-1 bg-amber-400 animate-pulse align-middle" />
+					) : null}
+				</p>
+			</RetroDialogBox>
+
+			{turns.length > 0 ? (
+				<div className="pixel-panel p-3">
+					<button
+						type="button"
+						onClick={() => setHistoryOpen((prev) => !prev)}
+						className="w-full flex items-center justify-between font-pixel-display text-[10px] uppercase text-slate-300 hover:text-amber-300"
+					>
+						<span>Histórico da Conversa ({turns.length} turnos)</span>
+						<span>{historyOpen ? "▲ Ocultar" : "▼ Expandir"}</span>
+					</button>
+
+					{historyOpen ? (
+						<div className="mt-3 pt-3 border-t-2 border-slate-800 space-y-2 max-h-72 overflow-y-auto pr-1">
+							{turns.map((turn, idx) => {
+								switch (turn.speaker) {
+									case "interviewer":
+										return (
+											<div
+												key={`${turn.id}-${idx}`}
+												className="p-2 border border-slate-700 bg-slate-900/70"
+											>
+												<div className="font-pixel-display text-[10px] text-amber-400 uppercase">
+													{persona.displayName}
+												</div>
+												<p className="text-lg text-slate-200 whitespace-pre-wrap mt-0.5">
+													{turn.content}
+												</p>
+											</div>
+										);
+									case "candidate":
+										return (
+											<div
+												key={`${turn.id}-${idx}`}
+												className="p-2 border border-sky-800 bg-sky-950/30"
+											>
+												<div className="font-pixel-display text-[10px] text-sky-400 uppercase">
+													Você
+												</div>
+												<p className="text-lg text-slate-200 whitespace-pre-wrap mt-0.5">
+													{turn.content}
+												</p>
+											</div>
+										);
+									default: {
+										const _exhaustive: never = turn;
+										return _exhaustive;
+									}
+								}
+							})}
+						</div>
+					) : null}
+				</div>
+			) : null}
+
+			{errorMessage ? (
+				<div
+					role="alert"
+					className="pixel-panel border-rose-500 bg-rose-950/60 p-3 text-rose-200 text-lg"
+				>
+					{errorMessage}
+				</div>
+			) : null}
+
+			<form onSubmit={handleSubmitTurn} className="pixel-panel p-4 space-y-3">
+				<label
+					htmlFor="candidate-response"
+					className="block font-pixel-display text-[10px] uppercase text-slate-300"
+				>
+					Sua Resposta
+				</label>
+				<textarea
+					id="candidate-response"
+					rows={4}
+					value={candidateInput}
+					onChange={(e) => setCandidateInput(e.target.value)}
+					disabled={isStreaming || isEvaluating || hudState.isCompleted}
+					placeholder="Digite sua resposta para o entrevistador..."
+					className="w-full bg-slate-950 border-2 border-slate-700 p-3 text-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-amber-400 disabled:opacity-50"
+				/>
+
+				<div className="flex flex-wrap items-center justify-between gap-3">
+					<button
+						type="button"
+						onClick={handleEvaluate}
+						disabled={isStreaming || isEvaluating}
+						className="px-4 py-2 border-2 border-emerald-500 bg-emerald-950/70 font-pixel-display text-xs uppercase text-emerald-300 hover:bg-emerald-900/80 disabled:opacity-50"
+					>
+						{isEvaluating ? "Avaliando..." : "Encerrar e Avaliar"}
+					</button>
+
+					<button
+						type="submit"
+						disabled={
+							isStreaming ||
+							isEvaluating ||
+							hudState.isCompleted ||
+							candidateInput.trim().length === 0
+						}
+						className="pixel-button disabled:opacity-50"
+					>
+						{isStreaming ? "Aguardando..." : "Enviar Resposta"}
+					</button>
+				</div>
+			</form>
+		</div>
+	);
+}

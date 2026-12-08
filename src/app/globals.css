@@ -1,0 +1,92 @@
+@import "tailwindcss";
+@source "../";
+
+:root {
+	--bg-office: #12151f;
+	--bg-panel: #1b2030;
+	--bg-panel-alt: #242b40;
+	--border-pixel: #e2e8f0;
+	--border-shadow: #090b10;
+	--text-primary: #f8fafc;
+	--text-muted: #94a3b8;
+	--accent-amber: #f59e0b;
+	--accent-emerald: #10b981;
+	--accent-cyan: #38bdf8;
+	--accent-rose: #f43f5e;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	padding: 0;
+	background-color: var(--bg-office);
+	color: var(--text-primary);
+	font-family: var(--font-pixel-body), monospace;
+	min-height: 100vh;
+	overflow-x: hidden;
+}
+
+.font-pixel-display {
+	font-family: var(--font-pixel-display), monospace;
+}
+
+.font-pixel-body {
+	font-family: var(--font-pixel-body), monospace;
+}
+
+.pixel-art {
+	image-rendering: pixelated;
+	image-rendering: crisp-edges;
+}
+
+.pixel-panel {
+	background-color: var(--bg-panel);
+	border: 3px solid var(--border-pixel);
+	box-shadow:
+		4px 4px 0 0 var(--border-shadow),
+		inset 0 0 0 3px var(--bg-panel-alt);
+}
+
+.pixel-panel-dark {
+	background-color: #10141f;
+	border: 3px solid #64748b;
+	box-shadow: 4px 4px 0 0 var(--border-shadow);
+}
+
+.pixel-button {
+	border: 3px solid var(--border-pixel);
+	box-shadow: 3px 3px 0 0 var(--border-shadow);
+	transition: transform 80ms steps(2), box-shadow 80ms steps(2);
+	cursor: pointer;
+}
+
+.pixel-button:hover:not(:disabled) {
+	transform: translate(-1px, -1px);
+	box-shadow: 4px 4px 0 0 var(--border-shadow);
+}
+
+.pixel-button:active:not(:disabled) {
+	transform: translate(2px, 2px);
+	box-shadow: 1px 1px 0 0 var(--border-shadow);
+}
+
+.pixel-button:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.pixel-input {
+	background-color: #0e121b;
+	border: 3px solid #475569;
+	color: var(--text-primary);
+	box-shadow: inset 2px 2px 0 0 #07090e;
+}
+
+.pixel-input:focus {
+	outline: none;
+	border-color: var(--accent-amber);
+}
