@@ -44,14 +44,53 @@ describe("ingestJob", () => {
 		}
 	});
 
-	it("returns manual_paste_required for LinkedIn and unsupported URLs", async () => {
+	it("fetches LinkedIn job HTML and falls back gracefully when blocked or non-job URL", async () => {
 		const llmClient = makeFakeLlmClient();
 
-		const linkedin = await ingestJob(
+		const linkedinOkFetch: typeof fetch = async (input) => {
+			expect(String(input)).toContain("linkedin.com");
+			return new Response(
+				`<html><body>
+					<h2 class="top-card-layout__title">Senior Backend Engineer</h2>
+					<a class="topcard__org-name-link">Acme Corp</a>
+					<div class="show-more-less-html__markup">
+						<p>We are hiring a Senior Backend Engineer to design distributed systems and resilient microservices in Java.</p>
+					</div>
+				</body></html>`,
+				{ status: 200, headers: { "Content-Type": "text/html" } },
+			);
+		};
+
+		const linkedinOk = await ingestJob(
 			{ kind: "url", url: "https://www.linkedin.com/jobs/view/12345" },
+			{ llmClient, fetchImpl: linkedinOkFetch },
+		);
+		expect(linkedinOk.kind).toBe("ok");
+		if (linkedinOk.kind === "ok") {
+			expect(linkedinOk.job.source).toEqual({
+				kind: "linkedin",
+				externalId: "12345",
+				url: "https://www.linkedin.com/jobs/view/12345",
+			});
+			expect(linkedinOk.job.rawText).toContain("distributed systems");
+		}
+
+		const linkedinBlockedFetch: typeof fetch = async () =>
+			new Response("Too Many Requests", { status: 429 });
+		const linkedinBlocked = await ingestJob(
+			{ kind: "url", url: "https://www.linkedin.com/jobs/view/12345" },
+			{ llmClient, fetchImpl: linkedinBlockedFetch },
+		);
+		expect(linkedinBlocked).toMatchObject({
+			kind: "manual_paste_required",
+			reason: "linkedin_blocked",
+		});
+
+		const linkedinProfile = await ingestJob(
+			{ kind: "url", url: "https://www.linkedin.com/in/someone" },
 			{ llmClient },
 		);
-		expect(linkedin).toMatchObject({
+		expect(linkedinProfile).toMatchObject({
 			kind: "manual_paste_required",
 			reason: "linkedin_unsupported",
 		});

@@ -28,6 +28,11 @@ export const JobSourceSchema = z
 			externalId: z.string().trim().min(1),
 			url: z.string().url(),
 		}),
+		z.object({
+			kind: z.literal("linkedin"),
+			externalId: z.string().trim().min(1),
+			url: z.string().url(),
+		}),
 	])
 	.readonly();
 export type JobSource = z.infer<typeof JobSourceSchema>;
@@ -77,6 +82,7 @@ export type JobPosting = z.infer<typeof JobPostingSchema>;
 
 export const ManualPasteReasonSchema = z.enum([
 	"linkedin_unsupported",
+	"linkedin_blocked",
 	"unsupported_url",
 	"ats_fetch_failed",
 	"ats_parse_failed",

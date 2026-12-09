@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from "react";
 import { z } from "zod";
 import type { StoredSessionBundle } from "@/adapters/client-store/session-storage";
 import { OfficeScene } from "@/components/pixel/office-scene";
@@ -26,7 +26,9 @@ import {
 	type InterviewSession,
 	type InterviewTurn,
 } from "@/domain/session";
+import { appendTranscript } from "@/lib/voice/speech-utils";
 import { PhaseHud } from "./phase-hud";
+import { useVoiceInterview } from "./use-voice-interview";
 
 export interface InterviewStageProps {
 	initialSession: InterviewSession;
@@ -219,6 +221,15 @@ export function InterviewStage({
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 	const [historyOpen, setHistoryOpen] = useState(false);
 
+	const handleFinalTranscript = useCallback((spoken: string) => {
+		setCandidateInput((prev) => appendTranscript(prev, spoken));
+	}, []);
+
+	const voice = useVoiceInterview({
+		language: persona.traits.language,
+		onFinalTranscript: handleFinalTranscript,
+	});
+
 	if (report) {
 		return (
 			<RetroScorecard
@@ -237,11 +248,18 @@ export function InterviewStage({
 
 	async function handleSubmitTurn(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		const trimmed = candidateInput.trim();
+		const mergedInput = appendTranscript(
+			candidateInput,
+			voice.interimTranscript,
+		);
+		const trimmed = mergedInput.trim();
 		if (!trimmed || isStreaming || isEvaluating) {
 			return;
 		}
 
+		voice.stopListening();
+		voice.stopSpeaking();
+		voice.clearVoiceError();
 		setErrorMessage(null);
 		setIsStreaming(true);
 		setStreamingMessage("");
@@ -334,6 +352,7 @@ export function InterviewStage({
 							setExpression(nextHud.expression);
 							setTurns(nextTurns);
 							setStreamingMessage(null);
+							voice.speakIfAutoEnabled(parsed.data.interviewerTurn.content);
 							onBundleChange?.({
 								job,
 								persona,
@@ -371,6 +390,8 @@ export function InterviewStage({
 		if (isStreaming || isEvaluating) {
 			return;
 		}
+		voice.stopListening();
+		voice.stopSpeaking();
 		setErrorMessage(null);
 		setIsEvaluating(true);
 		try {
@@ -421,12 +442,18 @@ export function InterviewStage({
 		}
 	}
 
+	const canSubmit =
+		!isStreaming &&
+		!isEvaluating &&
+		!hudState.isCompleted &&
+		appendTranscript(candidateInput, voice.interimTranscript).trim().length > 0;
+
 	return (
 		<div className="space-y-4">
 			<OfficeScene
 				appearance={persona.appearance}
 				expression={expression}
-				isSpeaking={isStreaming}
+				isSpeaking={isStreaming || voice.isSpeaking}
 				className="max-w-[440px] mx-auto"
 			/>
 
@@ -440,6 +467,38 @@ export function InterviewStage({
 			<RetroDialogBox
 				speakerName={persona.displayName}
 				speakerTitle={persona.roleTitle}
+				headerAction={
+					voice.ttsSupported ? (
+						<>
+							<button
+								type="button"
+								onClick={voice.toggleAutoSpeak}
+								aria-pressed={voice.autoSpeak}
+								className={`px-2 py-1 border-2 text-xs font-pixel-display uppercase cursor-pointer ${
+									voice.autoSpeak
+										? "border-amber-400 bg-amber-950/70 text-amber-300"
+										: "border-slate-600 bg-slate-900 text-slate-400"
+								}`}
+							>
+								{voice.autoSpeak ? "🔊 Voz ON" : "🔇 Voz OFF"}
+							</button>
+							<button
+								type="button"
+								disabled={isStreaming}
+								onClick={() => {
+									if (voice.isSpeaking) {
+										voice.stopSpeaking();
+									} else {
+										voice.speak(latestInterviewerMessage);
+									}
+								}}
+								className="px-2 py-1 border-2 border-sky-400 bg-sky-950/70 text-xs font-pixel-display uppercase text-sky-200 hover:bg-sky-900/70 disabled:opacity-50 cursor-pointer"
+							>
+								{voice.isSpeaking ? "■ Parar" : "▶ Ouvir"}
+							</button>
+						</>
+					) : null
+				}
 			>
 				<p className="whitespace-pre-wrap">
 					{latestInterviewerMessage}
@@ -512,22 +571,77 @@ export function InterviewStage({
 				</div>
 			) : null}
 
-			<form onSubmit={handleSubmitTurn} className="pixel-panel p-4 space-y-3">
-				<label
-					htmlFor="candidate-response"
-					className="block font-pixel-display text-[10px] uppercase text-slate-300"
+			{voice.voiceError ? (
+				<div
+					role="status"
+					className="pixel-panel border-amber-400 bg-amber-950/60 p-3 text-amber-200 text-base flex items-center justify-between gap-2"
 				>
-					Sua Resposta
-				</label>
+					<span>{voice.voiceError}</span>
+					<button
+						type="button"
+						onClick={voice.clearVoiceError}
+						className="border border-amber-400 px-2 py-0.5 text-xs font-pixel-display uppercase cursor-pointer"
+					>
+						OK
+					</button>
+				</div>
+			) : null}
+
+			<form onSubmit={handleSubmitTurn} className="pixel-panel p-4 space-y-3">
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<label
+						htmlFor="candidate-response"
+						className="block font-pixel-display text-[10px] uppercase text-slate-300"
+					>
+						Sua Resposta ({persona.traits.language})
+					</label>
+
+					{voice.sttSupported ? (
+						<button
+							type="button"
+							disabled={isStreaming || isEvaluating || hudState.isCompleted}
+							onClick={voice.toggleListening}
+							aria-pressed={voice.isListening}
+							className={`px-3 py-1 border-2 font-pixel-display text-[10px] uppercase flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
+								voice.isListening
+									? "border-rose-400 bg-rose-950/80 text-rose-200 animate-pulse"
+									: "border-sky-400 bg-sky-950/70 text-sky-200 hover:bg-sky-900/70"
+							}`}
+						>
+							{voice.isListening ? "● REC — Parar Microfone" : "🎤 Responder por Voz"}
+						</button>
+					) : (
+						<span className="text-sm text-slate-500">
+							Microfone indisponível neste navegador (use Chrome/Edge ou digite)
+						</span>
+					)}
+				</div>
+
 				<textarea
 					id="candidate-response"
 					rows={4}
 					value={candidateInput}
 					onChange={(e) => setCandidateInput(e.target.value)}
 					disabled={isStreaming || isEvaluating || hudState.isCompleted}
-					placeholder="Digite sua resposta para o entrevistador..."
+					placeholder={
+						voice.isListening
+							? "Ouvindo sua voz... fale naturalmente e clique em Parar ou Enviar."
+							: "Digite sua resposta ou clique em Responder por Voz..."
+					}
 					className="w-full bg-slate-950 border-2 border-slate-700 p-3 text-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-amber-400 disabled:opacity-50"
 				/>
+
+				{voice.isListening && voice.interimTranscript ? (
+					<div
+						aria-live="polite"
+						className="border-2 border-sky-700 bg-sky-950/40 px-3 py-2 text-lg text-sky-200"
+					>
+						<span className="font-pixel-display text-[9px] uppercase text-sky-400 mr-2">
+							Transcrevendo:
+						</span>
+						{voice.interimTranscript}
+					</div>
+				) : null}
 
 				<div className="flex flex-wrap items-center justify-between gap-3">
 					<button
@@ -541,13 +655,8 @@ export function InterviewStage({
 
 					<button
 						type="submit"
-						disabled={
-							isStreaming ||
-							isEvaluating ||
-							hudState.isCompleted ||
-							candidateInput.trim().length === 0
-						}
-						className="pixel-button disabled:opacity-50"
+						disabled={!canSubmit}
+						className="pixel-button bg-amber-400 text-slate-950 font-bold px-4 py-2 text-base disabled:opacity-50"
 					>
 						{isStreaming ? "Aguardando..." : "Enviar Resposta"}
 					</button>

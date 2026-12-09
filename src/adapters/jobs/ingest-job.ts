@@ -12,6 +12,7 @@ import {
 import { fetchAshbyJob } from "./ashby";
 import { fetchGreenhouseJob } from "./greenhouse";
 import { fetchLeverJob } from "./lever";
+import { fetchLinkedInJob } from "./linkedin";
 import { routeJobUrl } from "./url-router";
 
 export const IngestJobInputSchema = z.discriminatedUnion("kind", [
@@ -73,6 +74,31 @@ async function resolveJobText(
 		case "url": {
 			const route = routeJobUrl(input.url);
 			switch (route.kind) {
+				case "linkedin": {
+					const result = await fetchLinkedInJob({
+						externalId: route.externalId,
+						fetchImpl,
+					});
+					if (result.kind === "err") {
+						return {
+							kind: "manual_paste_required",
+							outcome: {
+								kind: "manual_paste_required",
+								reason: result.reason,
+								message: result.message,
+							},
+						};
+					}
+					return {
+						kind: "ok",
+						source: {
+							kind: "linkedin",
+							externalId: route.externalId,
+							url: route.url,
+						},
+						rawText: result.rawText,
+					};
+				}
 				case "linkedin_unsupported":
 					return {
 						kind: "manual_paste_required",
@@ -80,7 +106,7 @@ async function resolveJobText(
 							kind: "manual_paste_required",
 							reason: "linkedin_unsupported",
 							message:
-								"LinkedIn blocks automated job fetching. Please copy and paste the job description.",
+								"Não foi possível identificar o ID da vaga nesse link do LinkedIn. Use um link de vaga (ex.: linkedin.com/jobs/view/...) ou cole a descrição manualmente.",
 						},
 					};
 				case "unsupported_url":
@@ -90,7 +116,7 @@ async function resolveJobText(
 							kind: "manual_paste_required",
 							reason: "unsupported_url",
 							message:
-								"This URL is not from a supported ATS (Greenhouse, Lever, or Ashby). Please paste the job description.",
+								"Esta URL não é de uma plataforma suportada (LinkedIn, Greenhouse, Lever ou Ashby). Cole a descrição da vaga manualmente.",
 						},
 					};
 				case "greenhouse": {

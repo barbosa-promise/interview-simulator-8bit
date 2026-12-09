@@ -21,6 +21,11 @@ export type JobUrlRoute =
 			readonly url: string;
 	  }
 	| {
+			readonly kind: "linkedin";
+			readonly externalId: string;
+			readonly url: string;
+	  }
+	| {
 			readonly kind: "linkedin_unsupported";
 			readonly url: string;
 	  }
@@ -30,6 +35,7 @@ export type JobUrlRoute =
 	  };
 
 const PRIVATE_IPV4_PREFIXES = ["127.", "10.", "169.254.", "192.168."] as const;
+const LINKEDIN_JOB_ID_PATTERN = /^\d{4,20}$/;
 
 function isPrivateOrLocalHost(hostname: string): boolean {
 	const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "");
@@ -58,6 +64,46 @@ function splitPathSegments(pathname: string): string[] {
 		.filter((segment) => segment.length > 0);
 }
 
+function extractLinkedInJobId(parsed: URL, segments: readonly string[]): string | null {
+	const currentJobId = parsed.searchParams.get("currentJobId")?.trim();
+	if (currentJobId && LINKEDIN_JOB_ID_PATTERN.test(currentJobId)) {
+		return currentJobId;
+	}
+
+	// /jobs/view/<id> or /jobs/view/<slug>-<id>
+	const viewIdx = segments.findIndex(
+		(segment, index) =>
+			segment.toLowerCase() === "view" &&
+			index > 0 &&
+			segments[index - 1]?.toLowerCase() === "jobs",
+	);
+	if (viewIdx !== -1) {
+		const candidate = segments[viewIdx + 1];
+		if (candidate) {
+			if (LINKEDIN_JOB_ID_PATTERN.test(candidate)) {
+				return candidate;
+			}
+			const trailingMatch = candidate.match(/-(\d{4,20})$/);
+			if (trailingMatch?.[1]) {
+				return trailingMatch[1];
+			}
+		}
+	}
+
+	// /jobs-guest/jobs/api/jobPosting/<id>
+	const postingIdx = segments.findIndex(
+		(segment) => segment.toLowerCase() === "jobposting",
+	);
+	if (postingIdx !== -1) {
+		const candidate = segments[postingIdx + 1];
+		if (candidate && LINKEDIN_JOB_ID_PATTERN.test(candidate)) {
+			return candidate;
+		}
+	}
+
+	return null;
+}
+
 /**
  * Parses and classifies a job posting URL against an explicit ATS allowlist,
  * blocking private/local hosts to prevent SSRF.
@@ -80,11 +126,19 @@ export function routeJobUrl(rawUrl: string): JobUrlRoute {
 		return { kind: "unsupported_url", url: trimmed };
 	}
 
+	const segments = splitPathSegments(parsed.pathname);
+
 	if (host === "linkedin.com" || host.endsWith(".linkedin.com")) {
+		const externalId = extractLinkedInJobId(parsed, segments);
+		if (externalId !== null) {
+			return {
+				kind: "linkedin",
+				externalId,
+				url: parsed.toString(),
+			};
+		}
 		return { kind: "linkedin_unsupported", url: parsed.toString() };
 	}
-
-	const segments = splitPathSegments(parsed.pathname);
 
 	if (host === "boards.greenhouse.io" || host === "job-boards.greenhouse.io") {
 		const [boardToken, jobsLiteral, externalId] = segments;
