@@ -84,6 +84,15 @@ function buildPreset(seed: PresetSeed): PersonaPreset {
 		probingRules: seed.persona.probingRules,
 	});
 
+	const requirementIds = new Set(job.requirements.map((req) => req.id));
+	for (const criterionId of persona.focusCriteria) {
+		if (!requirementIds.has(criterionId)) {
+			throw new Error(
+				`Preset "${seed.id}" focusCriteria "${criterionId}" is missing from job.requirements.`,
+			);
+		}
+	}
+
 	return {
 		id: seed.id,
 		label: seed.label,
@@ -479,7 +488,3 @@ export const PERSONA_PRESETS: readonly PersonaPreset[] = [
 		},
 	}),
 ] as const;
-
-export function getPersonaPresetById(id: string): PersonaPreset | undefined {
-	return PERSONA_PRESETS.find((preset) => preset.id === id);
-}

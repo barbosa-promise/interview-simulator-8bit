@@ -2,6 +2,8 @@ import { decodeHtmlEntities, htmlToText } from "./html-to-text";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MIN_DESCRIPTION_LENGTH = 30;
+const MAX_HTML_LENGTH = 2_000_000;
+const LINKEDIN_JOB_ID_PATTERN = /^\d{4,20}$/;
 
 const BROWSER_HEADERS: Readonly<Record<string, string>> = {
 	Accept:
@@ -96,10 +98,17 @@ function extractFromJsonLd(html: string): ExtractedLinkedInFields {
 						? getNonEmptyString(org.name)
 						: getNonEmptyString(org);
 					const rawDescription = getNonEmptyString(posting.description);
-					// JSON-LD descriptions on LinkedIn are sometimes HTML-encoded strings
-					const description = rawDescription
-						? htmlToText(decodeHtmlEntities(rawDescription))
-						: undefined;
+					// Only pre-decode entity-escaped HTML (e.g. &lt;p&gt;); raw HTML must not be double-decoded or <T> generics get stripped as tags.
+					let description: string | undefined;
+					if (rawDescription) {
+						const hasRawTags = /<\/?[a-z][a-z0-9]*\b[^>]*>/i.test(rawDescription);
+						const hasEscapedTags = /&(?:lt|#0*60|#x0*3c);\/?[a-z]/i.test(rawDescription);
+						const normalizedHtml =
+							!hasRawTags && hasEscapedTags
+								? decodeHtmlEntities(rawDescription)
+								: rawDescription;
+						description = htmlToText(normalizedHtml);
+					}
 
 					return { title, company, description };
 				}
@@ -123,7 +132,7 @@ function extractElementInnerHtmlByClass(
 ): string | undefined {
 	const escaped = className.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	const openRegex = new RegExp(
-		`<([a-z0-9]+)\\b[^>]*\\bclass\\s*=\\s*["'][^"']*\\b${escaped}\\b[^"']*["'][^>]*>`,
+		`<([a-z0-9]+)\\b[^>]*\\bclass\\s*=\\s*["'](?:[^"']*\\s)?${escaped}(?:\\s[^"']*)?["'][^>]*>`,
 		"i",
 	);
 	const openMatch = openRegex.exec(html);
@@ -236,7 +245,6 @@ function isAuthwallHtml(html: string): boolean {
 	return (
 		lower.includes("authwall") ||
 		lower.includes("/uas/login") ||
-		lower.includes("join linkedin") ||
 		lower.includes("sign in to view") ||
 		lower.includes("faça login para ver")
 	);
@@ -250,8 +258,8 @@ export function parseLinkedInJobHtml(html: string): LinkedInFetchResult {
 	const fromJsonLd = extractFromJsonLd(html);
 	const fromDom = extractFromDomMarkup(html);
 
-	const title = fromJsonLd.title ?? fromDom.title ?? "Vaga LinkedIn";
-	const company = fromJsonLd.company ?? fromDom.company ?? "Empresa no LinkedIn";
+	const extractedTitle = fromJsonLd.title ?? fromDom.title;
+	const extractedCompany = fromJsonLd.company ?? fromDom.company;
 	const description =
 		fromJsonLd.description && fromJsonLd.description.length >= MIN_DESCRIPTION_LENGTH
 			? fromJsonLd.description
@@ -274,12 +282,15 @@ export function parseLinkedInJobHtml(html: string): LinkedInFetchResult {
 		};
 	}
 
-	const headerLines = [`${title} — ${company}`];
+	const header = [extractedTitle, extractedCompany]
+		.filter((part): part is string => Boolean(part))
+		.join(" — ");
+
 	return {
 		kind: "ok",
-		title,
-		company,
-		rawText: `${headerLines.join("\n")}\n\n${description}`,
+		title: extractedTitle ?? "Vaga LinkedIn",
+		company: extractedCompany ?? "Empresa no LinkedIn",
+		rawText: header ? `${header}\n\n${description}` : description,
 	};
 }
 
@@ -298,15 +309,35 @@ function buildLinkedInCandidateEndpoints(externalId: string): readonly string[] 
 export async function fetchLinkedInJob(
 	options: FetchLinkedInJobOptions,
 ): Promise<LinkedInFetchResult> {
+	if (!LINKEDIN_JOB_ID_PATTERN.test(options.externalId)) {
+		return {
+			kind: "err",
+			reason: "ats_parse_failed",
+			message:
+				"ID de vaga do LinkedIn inválido. Copie e cole a descrição manualmente.",
+		};
+	}
+
 	const fetchFn = options.fetchImpl ?? fetch;
 	const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 	const endpoints = buildLinkedInCandidateEndpoints(options.externalId);
 
+	let blockedError: Extract<LinkedInFetchResult, { readonly kind: "err" }> | null =
+		null;
 	let lastError: Extract<LinkedInFetchResult, { readonly kind: "err" }> = {
 		kind: "err",
 		reason: "linkedin_blocked",
 		message:
 			"O LinkedIn bloqueou o acesso automático a esta vaga. Copie e cole a descrição manualmente.",
+	};
+
+	const recordError = (
+		err: Extract<LinkedInFetchResult, { readonly kind: "err" }>,
+	) => {
+		if (err.reason === "linkedin_blocked" && blockedError === null) {
+			blockedError = err;
+		}
+		lastError = err;
 	};
 
 	for (const endpoint of endpoints) {
@@ -322,29 +353,29 @@ export async function fetchLinkedInJob(
 			const message =
 				error instanceof Error ? error.message : "Erro de rede desconhecido";
 			if (/\b999\b/.test(message)) {
-				lastError = {
+				recordError({
 					kind: "err",
 					reason: "linkedin_blocked",
 					message:
 						"O LinkedIn bloqueou a requisição automática (HTTP 999). Copie e cole a descrição da vaga manualmente.",
-				};
+				});
 				continue;
 			}
-			lastError = {
+			recordError({
 				kind: "err",
 				reason: "ats_fetch_failed",
 				message: `Falha ao baixar o HTML da vaga no LinkedIn: ${message}. Copie e cole a descrição manualmente.`,
-			};
+			});
 			continue;
 		}
 
 		if (isAuthwallUrl(response.url)) {
-			lastError = {
+			recordError({
 				kind: "err",
 				reason: "linkedin_blocked",
 				message:
 					"O LinkedIn redirecionou para a tela de login (authwall). Copie e cole a descrição da vaga manualmente.",
-			};
+			});
 			continue;
 		}
 
@@ -354,20 +385,34 @@ export async function fetchLinkedInJob(
 			response.status === 429 ||
 			response.status === 999
 		) {
-			lastError = {
+			recordError({
 				kind: "err",
 				reason: "linkedin_blocked",
 				message: `O LinkedIn bloqueou a requisição automática (HTTP ${response.status}). Copie e cole a descrição da vaga manualmente.`,
-			};
+			});
 			continue;
 		}
 
 		if (!response.ok) {
-			lastError = {
+			recordError({
 				kind: "err",
 				reason: "ats_fetch_failed",
 				message: `O LinkedIn retornou HTTP ${response.status} ao buscar a vaga. Copie e cole a descrição manualmente.`,
-			};
+			});
+			continue;
+		}
+
+		const contentLengthHeader = response.headers?.get("content-length");
+		const contentLength = contentLengthHeader
+			? Number.parseInt(contentLengthHeader, 10)
+			: Number.NaN;
+		if (Number.isFinite(contentLength) && contentLength > MAX_HTML_LENGTH) {
+			recordError({
+				kind: "err",
+				reason: "ats_parse_failed",
+				message:
+					"A página retornada pelo LinkedIn excedeu o limite de tamanho. Copie e cole a descrição manualmente.",
+			});
 			continue;
 		}
 
@@ -375,22 +420,24 @@ export async function fetchLinkedInJob(
 		try {
 			html = await response.text();
 		} catch {
-			lastError = {
+			recordError({
 				kind: "err",
 				reason: "ats_parse_failed",
 				message:
 					"Não foi possível ler o HTML retornado pelo LinkedIn. Copie e cole a descrição manualmente.",
-			};
+			});
 			continue;
 		}
 
-		const parsed = parseLinkedInJobHtml(html);
+		const boundedHtml =
+			html.length > MAX_HTML_LENGTH ? html.slice(0, MAX_HTML_LENGTH) : html;
+		const parsed = parseLinkedInJobHtml(boundedHtml);
 		if (parsed.kind === "ok") {
 			return parsed;
 		}
 
-		lastError = parsed;
+		recordError(parsed);
 	}
 
-	return lastError;
+	return blockedError ?? lastError;
 }

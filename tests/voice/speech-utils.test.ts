@@ -20,6 +20,18 @@ describe("speech-utils", () => {
 		);
 	});
 
+	it("preserves snake_case identifiers and localizes omitted code blocks", () => {
+		expect(
+			stripMarkdownForSpeech(
+				"Explique max_retry_count e error_budget_policy em _produção_.",
+			),
+		).toBe("Explique max_retry_count e error_budget_policy em produção.");
+
+		expect(
+			stripMarkdownForSpeech("Check this:\n```ts\nconst x = 1;\n```", "en-US"),
+		).toBe("Check this: code omitted");
+	});
+
 	it("selects the best matching voice for pt-BR and en-US", () => {
 		const voices: VoiceCandidate[] = [
 			{ name: "Generic Portuguese", lang: "pt-PT", localService: true },

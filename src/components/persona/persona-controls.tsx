@@ -2,10 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import {
-	createLocalSessionBundle,
-	saveSessionBundle,
-} from "@/adapters/client-store/session-storage";
+import { startLocalSession } from "@/adapters/client-store/session-storage";
 import type { JobPosting } from "@/domain/job";
 import {
 	InterviewerPersonaSchema,
@@ -93,8 +90,7 @@ export function PersonaControls({
 		setError(null);
 		setIsStarting(true);
 		try {
-			const bundle = createLocalSessionBundle({ job, persona });
-			saveSessionBundle(bundle);
+			const bundle = startLocalSession({ job, persona });
 			router.push(`/sessions/${bundle.session.id}`);
 		} catch {
 			setError("Não foi possível salvar a sessão localmente neste navegador.");

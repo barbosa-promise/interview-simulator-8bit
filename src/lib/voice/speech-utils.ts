@@ -11,15 +11,20 @@ export interface VoiceCandidate {
  * Strips lightweight Markdown / formatting tokens so Web Speech TTS reads
  * interviewer messages naturally without pronouncing punctuation markup.
  */
-export function stripMarkdownForSpeech(text: string): string {
+export function stripMarkdownForSpeech(
+	text: string,
+	language: InterviewLanguage = "pt-BR",
+): string {
+	const omittedCodeLabel =
+		language === "en-US" ? " code omitted " : " código omitido ";
 	return text
-		.replace(/```[\s\S]*?```/g, " código omitido ")
+		.replace(/```[\s\S]*?```/g, omittedCodeLabel)
 		.replace(/`([^`]+)`/g, "$1")
 		.replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")
 		.replace(/\*\*([^*]+)\*\*/g, "$1")
-		.replace(/__([^_]+)__/g, "$1")
+		.replace(/(^|[^\p{L}\p{N}_])__([^_\n]+?)__(?=$|[^\p{L}\p{N}_])/gu, "$1$2")
 		.replace(/\*([^*]+)\*/g, "$1")
-		.replace(/_([^_]+)_/g, "$1")
+		.replace(/(^|[^\p{L}\p{N}_])_([^_\n]+?)_(?=$|[^\p{L}\p{N}_])/gu, "$1$2")
 		.replace(/^\s{0,3}#{1,6}\s+/gm, "")
 		.replace(/^\s*[-*•]\s+/gm, "")
 		.replace(/\s+/g, " ")

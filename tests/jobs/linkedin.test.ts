@@ -83,6 +83,67 @@ describe("parseLinkedInJobHtml", () => {
 			reason: "linkedin_blocked",
 		});
 	});
+
+	it("matches exact BEM class tokens without colliding with wrapper classes", () => {
+		const html = `
+			<div class="show-more-less-html__markup-wrapper"><span>short</span></div>
+			<div class="show-more-less-html__markup">
+				<p>Real long description for Senior Backend Engineer with Java 21 and Kafka in production.</p>
+			</div>
+		`;
+
+		const result = parseLinkedInJobHtml(html);
+		expect(result.kind).toBe("ok");
+		if (result.kind === "ok") {
+			expect(result.rawText).toContain("Real long description for Senior Backend Engineer");
+		}
+	});
+
+	it("preserves angle-bracket generics in JSON-LD descriptions", () => {
+		const html = `
+			<script type="application/ld+json">
+				{
+					"@type": "JobPosting",
+					"title": "Java Dev",
+					"hiringOrganization": { "name": "Acme" },
+					"description": "<p>Experience with List&lt;String&gt; and Map&lt;K,V&gt; in Java 21 backend systems.</p>"
+				}
+			</script>
+		`;
+
+		const result = parseLinkedInJobHtml(html);
+		expect(result.kind).toBe("ok");
+		if (result.kind === "ok") {
+			expect(result.rawText).toContain("List<String> and Map<K,V>");
+		}
+	});
+
+	it("omits synthetic placeholder header when title and company are absent", () => {
+		const html = `
+			<div class="show-more-less-html__markup">
+				<p>We are hiring a Staff Engineer at FinCorp to design distributed payment ledgers in Go.</p>
+			</div>
+		`;
+
+		const result = parseLinkedInJobHtml(html);
+		expect(result.kind).toBe("ok");
+		if (result.kind === "ok") {
+			expect(result.rawText).not.toContain("Vaga LinkedIn");
+			expect(result.rawText).not.toContain("Empresa no LinkedIn");
+		}
+	});
+
+	it("does not misclassify public pages mentioning Join LinkedIn as authwall when description is missing", () => {
+		const html = `
+			<html><body><header>Join LinkedIn</header><main>Empty job container</main></body></html>
+		`;
+
+		const result = parseLinkedInJobHtml(html);
+		expect(result).toMatchObject({
+			kind: "err",
+			reason: "ats_parse_failed",
+		});
+	});
 });
 
 describe("fetchLinkedInJob", () => {
@@ -149,6 +210,45 @@ describe("fetchLinkedInJob", () => {
 		expect(result999).toMatchObject({
 			kind: "err",
 			reason: "linkedin_blocked",
+		});
+	});
+
+	it("preserves linkedin_blocked when guest endpoint returns 429 and fallback returns 404", async () => {
+		const fetchImpl: typeof fetch = async (input) => {
+			const url = String(input);
+			if (url.includes("/jobs-guest/")) {
+				return new Response("Too Many Requests", { status: 429 });
+			}
+			return new Response("Not Found", { status: 404 });
+		};
+
+		const result = await fetchLinkedInJob({
+			externalId: "3987654321",
+			fetchImpl,
+		});
+
+		expect(result).toMatchObject({
+			kind: "err",
+			reason: "linkedin_blocked",
+		});
+	});
+
+	it("rejects invalid externalId before making network requests", async () => {
+		let called = false;
+		const fetchImpl: typeof fetch = async () => {
+			called = true;
+			return new Response("ok", { status: 200 });
+		};
+
+		const result = await fetchLinkedInJob({
+			externalId: "abc",
+			fetchImpl,
+		});
+
+		expect(called).toBe(false);
+		expect(result).toMatchObject({
+			kind: "err",
+			reason: "ats_parse_failed",
 		});
 	});
 });

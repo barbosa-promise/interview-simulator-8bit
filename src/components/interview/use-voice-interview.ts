@@ -71,6 +71,7 @@ export interface UseVoiceInterviewResult {
 	readonly stopSpeaking: () => void;
 	readonly startListening: () => void;
 	readonly stopListening: () => void;
+	readonly cancelListening: () => void;
 	readonly toggleListening: () => void;
 	readonly clearVoiceError: () => void;
 }
@@ -96,6 +97,7 @@ export function useVoiceInterview({
 	const [voiceError, setVoiceError] = useState<string | null>(null);
 
 	const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+	const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
 	const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
 	const autoSpeakRef = useRef(true);
 	autoSpeakRef.current = autoSpeak;
@@ -149,6 +151,7 @@ export function useVoiceInterview({
 	}, []);
 
 	const stopSpeaking = useCallback(() => {
+		utteranceRef.current = null;
 		if (typeof window === "undefined" || !("speechSynthesis" in window)) {
 			return;
 		}
@@ -170,12 +173,26 @@ export function useVoiceInterview({
 		setInterimTranscript("");
 	}, []);
 
+	const cancelListening = useCallback(() => {
+		const recognition = recognitionRef.current;
+		recognitionRef.current = null;
+		if (recognition) {
+			try {
+				recognition.abort();
+			} catch {
+				// Ignore if recognition already ended
+			}
+		}
+		setIsListening(false);
+		setInterimTranscript("");
+	}, []);
+
 	const speak = useCallback(
 		(rawText: string) => {
 			if (typeof window === "undefined" || !("speechSynthesis" in window)) {
 				return;
 			}
-			const cleanText = stripMarkdownForSpeech(rawText);
+			const cleanText = stripMarkdownForSpeech(rawText, language);
 			if (cleanText.length === 0) {
 				return;
 			}
@@ -184,9 +201,11 @@ export function useVoiceInterview({
 			stopListening();
 
 			const synth = window.speechSynthesis;
+			utteranceRef.current = null;
 			synth.cancel();
 
 			const utterance = new SpeechSynthesisUtterance(cleanText);
+			utteranceRef.current = utterance;
 			utterance.lang = language;
 			utterance.rate = 1.02;
 
@@ -198,12 +217,23 @@ export function useVoiceInterview({
 			}
 
 			utterance.onstart = () => {
+				if (utteranceRef.current !== utterance) {
+					return;
+				}
 				setIsSpeaking(true);
 			};
 			utterance.onend = () => {
+				if (utteranceRef.current !== utterance) {
+					return;
+				}
+				utteranceRef.current = null;
 				setIsSpeaking(false);
 			};
 			utterance.onerror = () => {
+				if (utteranceRef.current !== utterance) {
+					return;
+				}
+				utteranceRef.current = null;
 				setIsSpeaking(false);
 			};
 
@@ -226,9 +256,11 @@ export function useVoiceInterview({
 		setVoiceError(null);
 		setInterimTranscript("");
 
-		if (recognitionRef.current) {
+		const previousRecognition = recognitionRef.current;
+		recognitionRef.current = null;
+		if (previousRecognition) {
 			try {
-				recognitionRef.current.abort();
+				previousRecognition.abort();
 			} catch {
 				// Ignore previous instance abort errors
 			}
@@ -240,10 +272,16 @@ export function useVoiceInterview({
 		recognition.interimResults = true;
 
 		recognition.onstart = () => {
+			if (recognitionRef.current !== recognition) {
+				return;
+			}
 			setIsListening(true);
 		};
 
 		recognition.onresult = (event) => {
+			if (recognitionRef.current !== recognition) {
+				return;
+			}
 			let interim = "";
 			const finalParts: string[] = [];
 
@@ -268,15 +306,23 @@ export function useVoiceInterview({
 		};
 
 		recognition.onerror = (event) => {
+			if (recognitionRef.current !== recognition) {
+				return;
+			}
 			const msg = getSpeechRecognitionErrorMessage(event.error);
 			if (msg) {
 				setVoiceError(msg);
 			}
+			recognitionRef.current = null;
 			setIsListening(false);
 			setInterimTranscript("");
 		};
 
 		recognition.onend = () => {
+			if (recognitionRef.current !== recognition) {
+				return;
+			}
+			recognitionRef.current = null;
 			setIsListening(false);
 			setInterimTranscript("");
 		};
@@ -285,6 +331,9 @@ export function useVoiceInterview({
 		try {
 			recognition.start();
 		} catch {
+			if (recognitionRef.current === recognition) {
+				recognitionRef.current = null;
+			}
 			setIsListening(false);
 			setVoiceError("Não foi possível iniciar o microfone. Tente novamente.");
 		}
@@ -299,18 +348,17 @@ export function useVoiceInterview({
 	}, [isListening, startListening, stopListening]);
 
 	const toggleAutoSpeak = useCallback(() => {
-		setAutoSpeak((prev) => {
-			const next = !prev;
-			if (!next) {
-				stopSpeaking();
-			}
-			try {
-				window.localStorage.setItem(AUTO_SPEAK_STORAGE_KEY, String(next));
-			} catch {
-				// Ignore storage errors
-			}
-			return next;
-		});
+		const next = !autoSpeakRef.current;
+		autoSpeakRef.current = next;
+		setAutoSpeak(next);
+		if (!next) {
+			stopSpeaking();
+		}
+		try {
+			window.localStorage.setItem(AUTO_SPEAK_STORAGE_KEY, String(next));
+		} catch {
+			// Ignore storage errors
+		}
 	}, [stopSpeaking]);
 
 	const speakIfAutoEnabled = useCallback(
@@ -341,6 +389,7 @@ export function useVoiceInterview({
 		stopSpeaking,
 		startListening,
 		stopListening,
+		cancelListening,
 		toggleListening,
 		clearVoiceError,
 	};

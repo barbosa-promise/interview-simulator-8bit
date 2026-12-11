@@ -7,6 +7,7 @@ export interface PresetSelectorProps {
 	onSelectPreset: (preset: PersonaPreset) => void;
 	onQuickStartPreset: (preset: PersonaPreset) => void;
 	isStarting?: boolean;
+	error?: string | null;
 }
 
 export function PresetSelector({
@@ -14,6 +15,7 @@ export function PresetSelector({
 	onSelectPreset,
 	onQuickStartPreset,
 	isStarting = false,
+	error = null,
 }: PresetSelectorProps) {
 	return (
 		<section className="pixel-panel p-3 space-y-2.5">
@@ -25,6 +27,15 @@ export function PresetSelector({
 					Clique para carregar vaga + entrevistador na hora
 				</span>
 			</div>
+
+			{error ? (
+				<div
+					role="alert"
+					className="border-2 border-rose-500 bg-rose-950/60 p-2 text-base text-rose-200"
+				>
+					{error}
+				</div>
+			) : null}
 
 			<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
 				{PERSONA_PRESETS.map((preset) => {
@@ -42,7 +53,7 @@ export function PresetSelector({
 								type="button"
 								onClick={() => onSelectPreset(preset)}
 								aria-pressed={isSelected}
-								className="text-left space-y-1 cursor-pointer focus:outline-none"
+								className="text-left space-y-1 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400 focus-visible:outline-offset-2"
 							>
 								<div className="flex items-start justify-between gap-1.5">
 									<span className="font-pixel-display text-[10px] leading-snug text-slate-100">

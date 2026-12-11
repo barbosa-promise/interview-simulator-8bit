@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { JobPostingSchema } from "@/domain/job";
 import { InterviewerPersonaSchema } from "@/domain/persona";
-import {
-	PERSONA_PRESETS,
-	getPersonaPresetById,
-} from "@/engine/persona/presets";
+import { PERSONA_PRESETS } from "@/engine/persona/presets";
 import { mapTraitsToSpriteAppearance } from "@/engine/persona/sprite-mapper";
 
 describe("PERSONA_PRESETS", () => {
@@ -36,12 +33,5 @@ describe("PERSONA_PRESETS", () => {
 				expect(requirementIds.has(criterionId)).toBe(true);
 			}
 		}
-	});
-
-	it("finds presets by id and returns undefined for unknown ids", () => {
-		expect(getPersonaPresetById("backend-java-senior")?.label).toBe(
-			"Backend Java Sênior",
-		);
-		expect(getPersonaPresetById("non-existent")).toBeUndefined();
 	});
 });

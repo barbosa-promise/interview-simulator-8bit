@@ -257,7 +257,7 @@ export function InterviewStage({
 			return;
 		}
 
-		voice.stopListening();
+		voice.cancelListening();
 		voice.stopSpeaking();
 		voice.clearVoiceError();
 		setErrorMessage(null);
@@ -390,7 +390,7 @@ export function InterviewStage({
 		if (isStreaming || isEvaluating) {
 			return;
 		}
-		voice.stopListening();
+		voice.cancelListening();
 		voice.stopSpeaking();
 		setErrorMessage(null);
 		setIsEvaluating(true);

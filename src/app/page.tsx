@@ -2,10 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import {
-	createLocalSessionBundle,
-	saveSessionBundle,
-} from "@/adapters/client-store/session-storage";
+import { startLocalSession } from "@/adapters/client-store/session-storage";
 import { JobIntakeForm } from "@/components/intake/job-intake-form";
 import { RequirementsPreview } from "@/components/intake/requirements-preview";
 import { PersonaControls } from "@/components/persona/persona-controls";
@@ -37,6 +34,7 @@ export default function HomePage() {
 	const [persona, setPersona] = useState<InterviewerPersona | null>(null);
 	const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
 	const [isQuickStarting, setIsQuickStarting] = useState(false);
+	const [quickStartError, setQuickStartError] = useState<string | null>(null);
 
 	const appearance = persona
 		? persona.appearance
@@ -72,19 +70,23 @@ export default function HomePage() {
 		setTraits(preset.persona.traits);
 		setPersona(preset.persona);
 		setSelectedPresetId(preset.id);
+		setQuickStartError(null);
 	}
 
 	function handleQuickStartPreset(preset: PersonaPreset) {
 		handleSelectPreset(preset);
 		setIsQuickStarting(true);
+		setQuickStartError(null);
 		try {
-			const bundle = createLocalSessionBundle({
+			const bundle = startLocalSession({
 				job: preset.job,
 				persona: preset.persona,
 			});
-			saveSessionBundle(bundle);
 			router.push(`/sessions/${bundle.session.id}`);
 		} catch {
+			setQuickStartError(
+				"Não foi possível salvar a sessão localmente neste navegador.",
+			);
 			setIsQuickStarting(false);
 		}
 	}
@@ -105,6 +107,7 @@ export default function HomePage() {
 				onSelectPreset={handleSelectPreset}
 				onQuickStartPreset={handleQuickStartPreset}
 				isStarting={isQuickStarting}
+				error={quickStartError}
 			/>
 
 			<section className="flex-1 grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
