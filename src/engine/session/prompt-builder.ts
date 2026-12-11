@@ -1,5 +1,5 @@
 import type { LlmMessage } from "../../adapters/llm/client";
-import type { JobPosting } from "../../domain/job";
+import type { JobPosting, JobRequirement } from "../../domain/job";
 import type { InterviewerPersona } from "../../domain/persona";
 import type {
 	InProgressInterviewSession,
@@ -33,10 +33,38 @@ function getPhaseDirective(phase: InterviewPhase): string {
 	}
 }
 
+function resolveFocusRequirements(
+	job: JobPosting,
+	persona: InterviewerPersona,
+): readonly JobRequirement[] {
+	const requirementById = new Map<string, JobRequirement>(
+		job.requirements.map((req) => [req.id, req]),
+	);
+	const matched: JobRequirement[] = [];
+	const seenIds = new Set<string>();
+
+	for (const criterionId of persona.focusCriteria) {
+		if (seenIds.has(criterionId)) {
+			continue;
+		}
+		const req = requirementById.get(criterionId);
+		if (req !== undefined) {
+			matched.push(req);
+			seenIds.add(criterionId);
+		}
+	}
+
+	return matched.length > 0 ? matched : job.requirements;
+}
+
 export function buildTurnMessages(
 	input: BuildTurnMessagesInput,
 ): readonly LlmMessage[] {
 	const { job, persona, session, turns } = input;
+	const focusRequirements = resolveFocusRequirements(job, persona);
+	const focusCriteriaText = focusRequirements
+		.map((req) => `- ${req.label} (${req.category}, ${req.priority})`)
+		.join("\n");
 	const probingRulesText = persona.probingRules
 		.map((rule, index) => `${index + 1}. ${rule}`)
 		.join("\n");
@@ -49,6 +77,7 @@ export function buildTurnMessages(
 		`Background: ${persona.backgroundSummary}`,
 		getPhaseDirective(session.phase),
 		`Turn ${session.turnCount + 1} of ${session.maxTurns}.`,
+		`Focus criteria:\n${focusCriteriaText}`,
 		`Probing rules:\n${probingRulesText}`,
 		"End every response with exactly one expression tag on the final line: [EXPRESSION:neutral|enthusiastic|awkward_smile|skeptical|impressed|thinking].",
 	].join("\n\n");

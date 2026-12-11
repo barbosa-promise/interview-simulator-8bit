@@ -31,6 +31,14 @@ export const INTERVIEW_PHASE_ORDER: readonly InterviewPhase[] = [
 
 const IsoDatetimeSchema = z.string().datetime();
 
+export const SuggestedAnswerSchema = z
+	.object({
+		answer: z.string().trim().min(1),
+		keyPoints: z.array(z.string().trim().min(1)).min(1).max(4).readonly(),
+	})
+	.readonly();
+export type SuggestedAnswer = z.infer<typeof SuggestedAnswerSchema>;
+
 export const InterviewTurnSchema = z
 	.discriminatedUnion("speaker", [
 		z.object({
@@ -42,6 +50,7 @@ export const InterviewTurnSchema = z
 			content: z.string().trim().min(1),
 			expression: InterviewerExpressionSchema,
 			createdAtIso: IsoDatetimeSchema,
+			suggestedAnswer: SuggestedAnswerSchema.optional(),
 		}),
 		z.object({
 			speaker: z.literal("candidate"),
