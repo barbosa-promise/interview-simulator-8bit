@@ -79,6 +79,7 @@ describe("domain Zod boundary validation", () => {
 
 		const reasons = [
 			"linkedin_unsupported",
+			"linkedin_blocked",
 			"unsupported_url",
 			"ats_fetch_failed",
 			"ats_parse_failed",

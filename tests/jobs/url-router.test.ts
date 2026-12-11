@@ -59,12 +59,40 @@ describe("routeJobUrl", () => {
 		});
 	});
 
-	it("flags LinkedIn URLs as linkedin_unsupported", () => {
+	it("routes LinkedIn job URLs and flags non-job LinkedIn URLs as linkedin_unsupported", () => {
 		expect(
 			routeJobUrl("https://www.linkedin.com/jobs/view/123456"),
+		).toEqual({
+			kind: "linkedin",
+			externalId: "123456",
+			url: "https://www.linkedin.com/jobs/view/123456",
+		});
+
+		expect(
+			routeJobUrl(
+				"https://br.linkedin.com/jobs/view/senior-java-engineer-at-acme-3987654321/",
+			),
+		).toEqual({
+			kind: "linkedin",
+			externalId: "3987654321",
+			url: "https://br.linkedin.com/jobs/view/senior-java-engineer-at-acme-3987654321/",
+		});
+
+		expect(
+			routeJobUrl(
+				"https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4011223344",
+			),
+		).toEqual({
+			kind: "linkedin",
+			externalId: "4011223344",
+			url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4011223344",
+		});
+
+		expect(
+			routeJobUrl("https://www.linkedin.com/in/someone"),
 		).toMatchObject({ kind: "linkedin_unsupported" });
 		expect(
-			routeJobUrl("https://linkedin.com/jobs/view/123456"),
+			routeJobUrl("https://linkedin.com/feed/"),
 		).toMatchObject({ kind: "linkedin_unsupported" });
 	});
 

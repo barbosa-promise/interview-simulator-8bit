@@ -79,6 +79,14 @@ export function saveSessionBundle(bundle: StoredSessionBundle): void {
 	);
 }
 
+export function startLocalSession(
+	input: CreateLocalSessionBundleInput,
+): StoredSessionBundle {
+	const bundle = createLocalSessionBundle(input);
+	saveSessionBundle(bundle);
+	return bundle;
+}
+
 export function loadSessionBundle(
 	sessionId: string,
 ): StoredSessionBundle | null {

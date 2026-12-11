@@ -34,7 +34,7 @@ export function JobIntakeForm({ onJobIngested }: JobIntakeFormProps) {
 		}
 
 		if (activeTab === "url" && payload.kind === "url" && !payload.url) {
-			setError("Informe uma URL pública de Greenhouse, Lever ou Ashby.");
+			setError("Informe uma URL pública do LinkedIn, Greenhouse, Lever ou Ashby.");
 			return;
 		}
 
@@ -115,7 +115,7 @@ export function JobIntakeForm({ onJobIngested }: JobIntakeFormProps) {
 								: "bg-slate-800 text-slate-200"
 						}`}
 					>
-						URL Pública (ATS)
+						Link (LinkedIn / ATS)
 					</button>
 				</div>
 			</div>
@@ -163,14 +163,14 @@ export function JobIntakeForm({ onJobIngested }: JobIntakeFormProps) {
 							htmlFor="job-url"
 							className="block text-base text-slate-300 mb-1"
 						>
-							URL da vaga (Greenhouse, Lever ou Ashby):
+							URL da vaga (LinkedIn, Greenhouse, Lever ou Ashby):
 						</label>
 						<input
 							id="job-url"
 							type="url"
 							value={url}
 							onChange={(e) => setUrl(e.target.value)}
-							placeholder="https://boards.greenhouse.io/empresa/jobs/12345"
+							placeholder="https://www.linkedin.com/jobs/view/1234567890/"
 							className="pixel-input w-full p-2 text-base"
 						/>
 					</div>
