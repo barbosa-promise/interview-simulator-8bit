@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { startLocalSession } from "@/adapters/client-store/session-storage";
+import { RecentSessionsList } from "@/components/history/recent-sessions-list";
 import { JobIntakeForm } from "@/components/intake/job-intake-form";
 import { RequirementsPreview } from "@/components/intake/requirements-preview";
 import { PersonaControls } from "@/components/persona/persona-controls";
@@ -109,6 +110,8 @@ export default function HomePage() {
 				isStarting={isQuickStarting}
 				error={quickStartError}
 			/>
+
+			<RecentSessionsList />
 
 			<section className="flex-1 grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
 				<div className="md:col-span-5 flex flex-col gap-3">

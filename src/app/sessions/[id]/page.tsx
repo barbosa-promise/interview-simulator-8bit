@@ -96,6 +96,12 @@ export default function SessionPage() {
 									{bundle.job.title} — {bundle.job.company}
 								</h1>
 							</div>
+							<Link
+								href="/"
+								className="pixel-button self-start sm:self-auto shrink-0 whitespace-nowrap bg-slate-800 text-slate-100 font-bold px-3 py-1.5 text-sm"
+							>
+								← Início
+							</Link>
 						</header>
 
 						<InterviewStage
