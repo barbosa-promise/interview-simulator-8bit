@@ -3,11 +3,15 @@
 import Link from "next/link";
 import type { EvaluationReport } from "@/domain/evaluation";
 import type { JobPosting } from "@/domain/job";
+import { WEAK_POINT_MAX_SCORE } from "@/engine/session/weak-points-drill";
 
 export interface RetroScorecardProps {
 	report: EvaluationReport;
 	job: JobPosting;
 	interviewerName: string;
+	onStartWeakPointsDrill?: () => void;
+	isStartingDrill?: boolean;
+	drillError?: string | null;
 }
 
 function getScoreBadgeClasses(score: number): string {
@@ -40,10 +44,16 @@ export function RetroScorecard({
 	report,
 	job,
 	interviewerName,
+	onStartWeakPointsDrill,
+	isStartingDrill = false,
+	drillError = null,
 }: RetroScorecardProps) {
 	const requirementById = new Map(
 		job.requirements.map((req) => [req.id, req]),
 	);
+	const weakCriteriaCount = report.criteriaScores.filter(
+		(item) => item.score <= WEAK_POINT_MAX_SCORE,
+	).length;
 
 	return (
 		<section className="space-y-6" aria-label="Relatório de Avaliação">
@@ -188,10 +198,40 @@ export function RetroScorecard({
 				})}
 			</div>
 
-			<div className="flex justify-end pt-2">
-				<Link href="/" className="pixel-button inline-block">
-					Nova Entrevista (Outra Persona)
-				</Link>
+			<div className="space-y-3 pt-2">
+				{drillError ? (
+					<div
+						role="alert"
+						className="pixel-panel border-rose-500 bg-rose-950/60 p-3 text-rose-200 text-base"
+					>
+						{drillError}
+					</div>
+				) : null}
+
+				<div className="flex flex-wrap items-center justify-end gap-3">
+					{weakCriteriaCount > 0 && onStartWeakPointsDrill ? (
+						<button
+							type="button"
+							onClick={onStartWeakPointsDrill}
+							disabled={isStartingDrill}
+							className="pixel-button bg-amber-400 text-slate-950 font-bold px-4 py-2 text-base disabled:opacity-50 cursor-pointer"
+						>
+							{isStartingDrill
+								? "Preparando treino..."
+								: `Treinar Pontos Fracos (${weakCriteriaCount} ${
+										weakCriteriaCount === 1 ? "critério" : "critérios"
+									} · 4 turnos)`}
+						</button>
+					) : weakCriteriaCount === 0 ? (
+						<p className="text-base text-emerald-300">
+							Nenhum ponto fraco (nota &lt;= 3) nesta avaliação.
+						</p>
+					) : null}
+
+					<Link href="/" className="pixel-button inline-block">
+						Nova Entrevista (Outra Persona)
+					</Link>
+				</div>
 			</div>
 		</section>
 	);

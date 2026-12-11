@@ -99,6 +99,7 @@ export default function SessionPage() {
 						</header>
 
 						<InterviewStage
+							key={bundle.session.id}
 							initialSession={bundle.session}
 							job={bundle.job}
 							persona={bundle.persona}
