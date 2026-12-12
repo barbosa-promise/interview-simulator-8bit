@@ -240,11 +240,16 @@ export function loadSessionBundle(
 	sessionId: string,
 	storage?: StorageLike,
 ): StoredSessionBundle | null {
-	const targetStorage = resolveStorage(storage);
-	if (targetStorage === null) {
+	let raw: string | null;
+	try {
+		const targetStorage = resolveStorage(storage);
+		if (targetStorage === null) {
+			return null;
+		}
+		raw = targetStorage.getItem(getStorageKey(sessionId));
+	} catch {
 		return null;
 	}
-	const raw = targetStorage.getItem(getStorageKey(sessionId));
 	if (raw === null) {
 		return null;
 	}
@@ -263,56 +268,60 @@ export function loadSessionBundle(
 export function listRecentSessions(
 	storage?: StorageLike,
 ): readonly RecentSessionSummary[] {
-	const targetStorage = resolveStorage(storage);
-	if (targetStorage === null) {
+	const summaries: RecentSessionSummary[] = [];
+
+	try {
+		const targetStorage = resolveStorage(storage);
+		if (targetStorage === null) {
+			return [];
+		}
+
+		for (let index = 0; index < targetStorage.length; index += 1) {
+			const key = targetStorage.key(index);
+			if (key === null || !key.startsWith(STORAGE_KEY_PREFIX)) {
+				continue;
+			}
+
+			const raw = targetStorage.getItem(key);
+			if (raw === null) {
+				continue;
+			}
+
+			let parsedJson: unknown;
+			try {
+				parsedJson = JSON.parse(raw);
+			} catch {
+				continue;
+			}
+
+			const parsed = StoredSessionBundleSchema.safeParse(parsedJson);
+			if (
+				!parsed.success ||
+				key !== getStorageKey(parsed.data.session.id)
+			) {
+				continue;
+			}
+
+			summaries.push(summarizeSessionBundle(parsed.data));
+		}
+	} catch {
 		return [];
 	}
 
-	const bySessionId = new Map<SessionId, RecentSessionSummary>();
-
-	for (let index = 0; index < targetStorage.length; index += 1) {
-		const key = targetStorage.key(index);
-		if (key === null || !key.startsWith(STORAGE_KEY_PREFIX)) {
-			continue;
-		}
-
-		const raw = targetStorage.getItem(key);
-		if (raw === null) {
-			continue;
-		}
-
-		let parsedJson: unknown;
-		try {
-			parsedJson = JSON.parse(raw);
-		} catch {
-			continue;
-		}
-
-		const parsed = StoredSessionBundleSchema.safeParse(parsedJson);
-		if (!parsed.success) {
-			continue;
-		}
-
-		const summary = summarizeSessionBundle(parsed.data);
-		const existing = bySessionId.get(summary.sessionId);
-		if (
-			existing === undefined ||
-			compareRecentSessions(summary, existing) < 0
-		) {
-			bySessionId.set(summary.sessionId, summary);
-		}
-	}
-
-	return Array.from(bySessionId.values()).sort(compareRecentSessions);
+	return summaries.sort(compareRecentSessions);
 }
 
 export function deleteSessionBundle(
 	sessionId: string,
 	storage?: StorageLike,
 ): void {
-	const targetStorage = resolveStorage(storage);
-	if (targetStorage === null) {
+	try {
+		const targetStorage = resolveStorage(storage);
+		if (targetStorage === null) {
+			return;
+		}
+		targetStorage.removeItem(getStorageKey(sessionId));
+	} catch {
 		return;
 	}
-	targetStorage.removeItem(getStorageKey(sessionId));
 }

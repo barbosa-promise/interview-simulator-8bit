@@ -48,6 +48,26 @@ function createMemoryStorage(): StorageLike {
 	};
 }
 
+function createThrowingStorage(error: Error): StorageLike {
+	return {
+		get length(): number {
+			throw error;
+		},
+		key() {
+			throw error;
+		},
+		getItem() {
+			throw error;
+		},
+		setItem() {
+			throw error;
+		},
+		removeItem() {
+			throw error;
+		},
+	};
+}
+
 function getBasePreset() {
 	const preset = PERSONA_PRESETS[0];
 	if (preset === undefined) {
@@ -371,6 +391,64 @@ describe("session-storage", () => {
 		expect(loadSessionBundle("sess_delete", storage)).toBeNull();
 		expect(listRecentSessions(storage).map((item) => item.sessionId)).toEqual([
 			parseSessionId("sess_keep"),
+		]);
+	});
+
+	it("returns safe fallbacks on read and delete when storage throws, while propagating save errors", () => {
+		const storageError = new DOMException("Blocked storage", "SecurityError");
+		const throwingStorage = createThrowingStorage(storageError);
+		const bundle = buildBundle({
+			sessionId: "sess_blocked",
+			session: { kind: "in_progress", turnCount: 1, maxTurns: 10 },
+			turnTimestamps: ["2026-03-01T10:00:00.000Z"],
+		});
+
+		expect(listRecentSessions(throwingStorage)).toEqual([]);
+		expect(loadSessionBundle("sess_blocked", throwingStorage)).toBeNull();
+		expect(() =>
+			deleteSessionBundle("sess_blocked", throwingStorage),
+		).not.toThrow();
+		expect(() => saveSessionBundle(bundle, throwingStorage)).toThrow(
+			storageError,
+		);
+
+		const getItemThrowingStorage: StorageLike = {
+			length: 1,
+			key() {
+				return "interview_sim_session_sess_blocked";
+			},
+			getItem() {
+				throw storageError;
+			},
+			setItem() {
+				throw storageError;
+			},
+			removeItem() {
+				throw storageError;
+			},
+		};
+		expect(listRecentSessions(getItemThrowingStorage)).toEqual([]);
+	});
+
+	it("skips valid bundles stored under non-canonical prefixed keys", () => {
+		const storage = createMemoryStorage();
+		const realBundle = buildBundle({
+			sessionId: "sess_real",
+			session: { kind: "in_progress", turnCount: 2, maxTurns: 10 },
+			turnTimestamps: ["2026-03-01T12:00:00.000Z"],
+		});
+
+		storage.setItem(
+			"interview_sim_session_backup",
+			JSON.stringify(realBundle),
+		);
+
+		expect(listRecentSessions(storage)).toEqual([]);
+
+		saveSessionBundle(realBundle, storage);
+
+		expect(listRecentSessions(storage).map((item) => item.sessionId)).toEqual([
+			parseSessionId("sess_real"),
 		]);
 	});
 });
