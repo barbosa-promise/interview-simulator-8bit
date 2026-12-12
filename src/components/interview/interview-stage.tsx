@@ -1,8 +1,18 @@
 "use client";
 
-import { useCallback, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import {
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+	type FormEvent,
+} from "react";
 import { z } from "zod";
-import type { StoredSessionBundle } from "@/adapters/client-store/session-storage";
+import {
+	startLocalSession,
+	type StoredSessionBundle,
+} from "@/adapters/client-store/session-storage";
 import { OfficeScene } from "@/components/pixel/office-scene";
 import { RetroDialogBox } from "@/components/pixel/retro-dialog-box";
 import { RetroScorecard } from "@/components/scorecard/retro-scorecard";
@@ -10,7 +20,7 @@ import {
 	EvaluationReportSchema,
 	type EvaluationReport,
 } from "@/domain/evaluation";
-import { parseTurnId } from "@/domain/ids";
+import { parseTurnId, type TurnId } from "@/domain/ids";
 import type { JobPosting } from "@/domain/job";
 import {
 	InterviewerExpressionSchema,
@@ -21,13 +31,16 @@ import {
 	InterviewPhaseSchema,
 	InterviewSessionSchema,
 	InterviewTurnSchema,
+	SuggestedAnswerSchema,
 	reduceSession,
 	type InterviewPhase,
 	type InterviewSession,
 	type InterviewTurn,
 } from "@/domain/session";
+import { buildWeakPointsDrillConfig } from "@/engine/session/weak-points-drill";
 import { appendTranscript } from "@/lib/voice/speech-utils";
 import { PhaseHud } from "./phase-hud";
+import { SuggestedAnswerCard } from "./suggested-answer-card";
 import { useVoiceInterview } from "./use-voice-interview";
 
 export interface InterviewStageProps {
@@ -103,17 +116,28 @@ function parseSseChunk(rawEvent: string): ParsedSseEvent | null {
 	return result.success ? result.data : null;
 }
 
+type InterviewerTurn = Extract<
+	InterviewTurn,
+	{ readonly speaker: "interviewer" }
+>;
+
+function getLatestInterviewerTurn(
+	turns: readonly InterviewTurn[],
+): InterviewerTurn | null {
+	for (let i = turns.length - 1; i >= 0; i -= 1) {
+		const turn = turns[i];
+		if (turn && turn.speaker === "interviewer") {
+			return turn;
+		}
+	}
+	return null;
+}
+
 function getLatestInterviewerMessage(
 	turns: readonly InterviewTurn[],
 	fallbackOpening: string,
 ): string {
-	for (let i = turns.length - 1; i >= 0; i -= 1) {
-		const turn = turns[i];
-		if (turn && turn.speaker === "interviewer") {
-			return turn.content;
-		}
-	}
-	return fallbackOpening;
+	return getLatestInterviewerTurn(turns)?.content ?? fallbackOpening;
 }
 
 function getSessionHudState(session: InterviewSession): {
@@ -204,6 +228,7 @@ export function InterviewStage({
 	initialReport,
 	onBundleChange,
 }: InterviewStageProps) {
+	const router = useRouter();
 	const [session, setSession] = useState<InterviewSession>(initialSession);
 	const [turns, setTurns] = useState<readonly InterviewTurn[]>(initialTurns);
 	const [report, setReport] = useState<EvaluationReport | null>(initialReport);
@@ -221,6 +246,32 @@ export function InterviewStage({
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 	const [historyOpen, setHistoryOpen] = useState(false);
 
+	const [isStartingDrill, setIsStartingDrill] = useState(false);
+	const [drillError, setDrillError] = useState<string | null>(null);
+	const [loadingSuggestionTurnId, setLoadingSuggestionTurnId] =
+		useState<TurnId | null>(null);
+	const [suggestionErrors, setSuggestionErrors] = useState<
+		Readonly<Record<string, string>>
+	>({});
+
+	const sessionRef = useRef<InterviewSession>(session);
+	const turnsRef = useRef<readonly InterviewTurn[]>(turns);
+	const reportRef = useRef<EvaluationReport | null>(report);
+	const inFlightSuggestionsRef = useRef<Set<TurnId>>(new Set());
+	const optimisticTurnIdRef = useRef<TurnId | null>(null);
+	const isMountedRef = useRef(true);
+
+	sessionRef.current = session;
+	turnsRef.current = turns;
+	reportRef.current = report;
+
+	useEffect(() => {
+		isMountedRef.current = true;
+		return () => {
+			isMountedRef.current = false;
+		};
+	}, []);
+
 	const handleFinalTranscript = useCallback((spoken: string) => {
 		setCandidateInput((prev) => appendTranscript(prev, spoken));
 	}, []);
@@ -230,21 +281,181 @@ export function InterviewStage({
 		onFinalTranscript: handleFinalTranscript,
 	});
 
+	function handleStartWeakPointsDrill() {
+		if (!report || isStartingDrill) {
+			return;
+		}
+		setDrillError(null);
+		setIsStartingDrill(true);
+
+		try {
+			const plan = buildWeakPointsDrillConfig({ job, persona, report });
+			switch (plan.kind) {
+				case "no_weak_points":
+					setDrillError(
+						"Nenhum ponto fraco (nota <= 3) encontrado nesta avaliação.",
+					);
+					setIsStartingDrill(false);
+					return;
+				case "ready": {
+					const bundle = startLocalSession({
+						job: plan.job,
+						persona: plan.persona,
+						maxTurns: plan.maxTurns,
+					});
+					router.push(`/sessions/${bundle.session.id}`);
+					return;
+				}
+				default: {
+					const _exhaustive: never = plan;
+					return _exhaustive;
+				}
+			}
+		} catch (error) {
+			setDrillError(
+				error instanceof Error
+					? error.message
+					: "Não foi possível iniciar o treino de pontos fracos.",
+			);
+			setIsStartingDrill(false);
+		}
+	}
+
 	if (report) {
 		return (
 			<RetroScorecard
 				report={report}
 				job={job}
 				interviewerName={persona.displayName}
+				onStartWeakPointsDrill={handleStartWeakPointsDrill}
+				isStartingDrill={isStartingDrill}
+				drillError={drillError}
 			/>
 		);
 	}
 
 	const hudState = getSessionHudState(session);
+	const activeInterviewerTurn = getLatestInterviewerTurn(turns);
 	const latestInterviewerMessage =
 		streamingMessage !== null
 			? streamingMessage
 			: getLatestInterviewerMessage(turns, persona.openingQuestion);
+
+	async function handleRequestSuggestedAnswer(questionTurnId: TurnId) {
+		if (inFlightSuggestionsRef.current.has(questionTurnId)) {
+			return;
+		}
+		const targetTurn = turnsRef.current.find(
+			(turn) => turn.id === questionTurnId,
+		);
+		if (
+			!targetTurn ||
+			targetTurn.speaker !== "interviewer" ||
+			targetTurn.suggestedAnswer !== undefined
+		) {
+			return;
+		}
+
+		inFlightSuggestionsRef.current.add(questionTurnId);
+		setLoadingSuggestionTurnId(questionTurnId);
+		setSuggestionErrors((prev) => {
+			if (!(questionTurnId in prev)) {
+				return prev;
+			}
+			const next = { ...prev };
+			delete next[questionTurnId];
+			return next;
+		});
+
+		const requestSession = sessionRef.current;
+		const requestTurns = turnsRef.current;
+
+		try {
+			const response = await fetch(
+				`/api/sessions/${requestSession.id}/suggested-answer`,
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						job,
+						persona,
+						session: requestSession,
+						turns: requestTurns,
+						questionTurnId,
+					}),
+				},
+			);
+			const payload: unknown = await response.json().catch(() => null);
+			if (!response.ok) {
+				const msg =
+					payload &&
+					typeof payload === "object" &&
+					"error" in payload &&
+					typeof payload.error === "string"
+						? payload.error
+						: `Falha ao gerar resposta sugerida (${response.status}).`;
+				throw new Error(msg);
+			}
+
+			const parsed = SuggestedAnswerSchema.safeParse(payload);
+			if (!parsed.success) {
+				throw new Error(
+					"Formato de resposta sugerida inválido retornado pela API.",
+				);
+			}
+
+			if (!isMountedRef.current) {
+				return;
+			}
+
+			let didUpdate = false;
+			const nextTurns = turnsRef.current.map((turn) => {
+				if (turn.speaker === "interviewer" && turn.id === questionTurnId) {
+					didUpdate = true;
+					return {
+						...turn,
+						suggestedAnswer: parsed.data,
+					};
+				}
+				return turn;
+			});
+
+			if (didUpdate) {
+				turnsRef.current = nextTurns;
+				setTurns(nextTurns);
+				const pendingOptimisticId = optimisticTurnIdRef.current;
+				const persistableTurns =
+					pendingOptimisticId === null
+						? nextTurns
+						: nextTurns.filter((turn) => turn.id !== pendingOptimisticId);
+				onBundleChange?.({
+					job,
+					persona,
+					session: sessionRef.current,
+					turns: persistableTurns,
+					report: reportRef.current,
+				});
+			}
+		} catch (error) {
+			if (isMountedRef.current) {
+				const message =
+					error instanceof Error
+						? error.message
+						: "Erro inesperado ao gerar resposta sugerida.";
+				setSuggestionErrors((prev) => ({
+					...prev,
+					[questionTurnId]: message,
+				}));
+			}
+		} finally {
+			inFlightSuggestionsRef.current.delete(questionTurnId);
+			if (isMountedRef.current) {
+				setLoadingSuggestionTurnId((current) =>
+					current === questionTurnId ? null : current,
+				);
+			}
+		}
+	}
 
 	async function handleSubmitTurn(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -277,6 +488,7 @@ export function InterviewStage({
 			createdAtIso: new Date().toISOString(),
 		};
 
+		optimisticTurnIdRef.current = optimisticCandidateTurn.id;
 		setTurns([...currentTurns, optimisticCandidateTurn]);
 		setCandidateInput("");
 
@@ -340,12 +552,21 @@ export function InterviewStage({
 							break;
 						case "done": {
 							const nextSession = parsed.data.session;
+							const latestById = new Map(
+								turnsRef.current.map((turn) => [turn.id, turn]),
+							);
+							const preservedTurns = currentTurns.map(
+								(turn) => latestById.get(turn.id) ?? turn,
+							);
 							const nextTurns = [
-								...currentTurns,
+								...preservedTurns,
 								parsed.data.candidateTurn,
 								parsed.data.interviewerTurn,
 							];
 							didCommit = true;
+							optimisticTurnIdRef.current = null;
+							sessionRef.current = nextSession;
+							turnsRef.current = nextTurns;
 							setSession(nextSession);
 							const nextHud = getSessionHudState(nextSession);
 							setPhase(nextHud.phase);
@@ -358,7 +579,7 @@ export function InterviewStage({
 								persona,
 								session: nextSession,
 								turns: nextTurns,
-								report,
+								report: reportRef.current,
 							});
 							break;
 						}
@@ -373,7 +594,14 @@ export function InterviewStage({
 			}
 		} catch (error) {
 			if (!didCommit) {
-				setTurns(currentTurns);
+				const latestById = new Map(
+					turnsRef.current.map((turn) => [turn.id, turn]),
+				);
+				const restoredTurns = currentTurns.map(
+					(turn) => latestById.get(turn.id) ?? turn,
+				);
+				turnsRef.current = restoredTurns;
+				setTurns(restoredTurns);
 			}
 			setErrorMessage(
 				error instanceof Error
@@ -382,6 +610,7 @@ export function InterviewStage({
 			);
 			setStreamingMessage(null);
 		} finally {
+			optimisticTurnIdRef.current = null;
 			setIsStreaming(false);
 		}
 	}
@@ -422,13 +651,15 @@ export function InterviewStage({
 				throw new Error("Formato de relatório inválido retornado pela API.");
 			}
 			const nextSession = completeSessionWithReport(session, parsedReport.data);
+			sessionRef.current = nextSession;
+			reportRef.current = parsedReport.data;
 			setSession(nextSession);
 			setReport(parsedReport.data);
 			onBundleChange?.({
 				job,
 				persona,
 				session: nextSession,
-				turns,
+				turns: turnsRef.current,
 				report: parsedReport.data,
 			});
 		} catch (error) {
@@ -507,6 +738,19 @@ export function InterviewStage({
 					) : null}
 				</p>
 			</RetroDialogBox>
+
+			{!isStreaming && !hudState.isCompleted && activeInterviewerTurn !== null ? (
+				<SuggestedAnswerCard
+					questionTurnId={activeInterviewerTurn.id}
+					suggestedAnswer={activeInterviewerTurn.suggestedAnswer}
+					isLoading={loadingSuggestionTurnId === activeInterviewerTurn.id}
+					error={suggestionErrors[activeInterviewerTurn.id] ?? null}
+					disabled={isEvaluating}
+					onRequestSuggestion={() => {
+						void handleRequestSuggestedAnswer(activeInterviewerTurn.id);
+					}}
+				/>
+			) : null}
 
 			{turns.length > 0 ? (
 				<div className="pixel-panel p-3">
