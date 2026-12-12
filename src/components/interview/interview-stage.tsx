@@ -258,6 +258,7 @@ export function InterviewStage({
 	const turnsRef = useRef<readonly InterviewTurn[]>(turns);
 	const reportRef = useRef<EvaluationReport | null>(report);
 	const inFlightSuggestionsRef = useRef<Set<TurnId>>(new Set());
+	const optimisticTurnIdRef = useRef<TurnId | null>(null);
 	const isMountedRef = useRef(true);
 
 	sessionRef.current = session;
@@ -287,35 +288,36 @@ export function InterviewStage({
 		setDrillError(null);
 		setIsStartingDrill(true);
 
-		const plan = buildWeakPointsDrillConfig({ job, persona, report });
-		switch (plan.kind) {
-			case "no_weak_points":
-				setDrillError(
-					"Nenhum ponto fraco (nota <= 3) encontrado nesta avaliação.",
-				);
-				setIsStartingDrill(false);
-				return;
-			case "ready":
-				try {
+		try {
+			const plan = buildWeakPointsDrillConfig({ job, persona, report });
+			switch (plan.kind) {
+				case "no_weak_points":
+					setDrillError(
+						"Nenhum ponto fraco (nota <= 3) encontrado nesta avaliação.",
+					);
+					setIsStartingDrill(false);
+					return;
+				case "ready": {
 					const bundle = startLocalSession({
 						job: plan.job,
 						persona: plan.persona,
 						maxTurns: plan.maxTurns,
 					});
 					router.push(`/sessions/${bundle.session.id}`);
-				} catch (error) {
-					setDrillError(
-						error instanceof Error
-							? error.message
-							: "Não foi possível iniciar o treino de pontos fracos.",
-					);
-					setIsStartingDrill(false);
+					return;
 				}
-				return;
-			default: {
-				const _exhaustive: never = plan;
-				return _exhaustive;
+				default: {
+					const _exhaustive: never = plan;
+					return _exhaustive;
+				}
 			}
+		} catch (error) {
+			setDrillError(
+				error instanceof Error
+					? error.message
+					: "Não foi possível iniciar o treino de pontos fracos.",
+			);
+			setIsStartingDrill(false);
 		}
 	}
 
@@ -421,11 +423,16 @@ export function InterviewStage({
 			if (didUpdate) {
 				turnsRef.current = nextTurns;
 				setTurns(nextTurns);
+				const pendingOptimisticId = optimisticTurnIdRef.current;
+				const persistableTurns =
+					pendingOptimisticId === null
+						? nextTurns
+						: nextTurns.filter((turn) => turn.id !== pendingOptimisticId);
 				onBundleChange?.({
 					job,
 					persona,
 					session: sessionRef.current,
-					turns: nextTurns,
+					turns: persistableTurns,
 					report: reportRef.current,
 				});
 			}
@@ -481,6 +488,7 @@ export function InterviewStage({
 			createdAtIso: new Date().toISOString(),
 		};
 
+		optimisticTurnIdRef.current = optimisticCandidateTurn.id;
 		setTurns([...currentTurns, optimisticCandidateTurn]);
 		setCandidateInput("");
 
@@ -556,6 +564,7 @@ export function InterviewStage({
 								parsed.data.interviewerTurn,
 							];
 							didCommit = true;
+							optimisticTurnIdRef.current = null;
 							sessionRef.current = nextSession;
 							turnsRef.current = nextTurns;
 							setSession(nextSession);
@@ -601,6 +610,7 @@ export function InterviewStage({
 			);
 			setStreamingMessage(null);
 		} finally {
+			optimisticTurnIdRef.current = null;
 			setIsStreaming(false);
 		}
 	}
@@ -729,7 +739,7 @@ export function InterviewStage({
 				</p>
 			</RetroDialogBox>
 
-			{!isStreaming && activeInterviewerTurn !== null ? (
+			{!isStreaming && !hudState.isCompleted && activeInterviewerTurn !== null ? (
 				<SuggestedAnswerCard
 					questionTurnId={activeInterviewerTurn.id}
 					suggestedAnswer={activeInterviewerTurn.suggestedAnswer}

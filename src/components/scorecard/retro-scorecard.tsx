@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { EvaluationReport } from "@/domain/evaluation";
 import type { JobPosting } from "@/domain/job";
-import { WEAK_POINT_MAX_SCORE } from "@/engine/session/weak-points-drill";
+import { extractWeakCriteria } from "@/engine/session/weak-points-drill";
 
 export interface RetroScorecardProps {
 	report: EvaluationReport;
@@ -51,9 +51,7 @@ export function RetroScorecard({
 	const requirementById = new Map(
 		job.requirements.map((req) => [req.id, req]),
 	);
-	const weakCriteriaCount = report.criteriaScores.filter(
-		(item) => item.score <= WEAK_POINT_MAX_SCORE,
-	).length;
+	const weakCriteriaCount = extractWeakCriteria(job, report).length;
 
 	return (
 		<section className="space-y-6" aria-label="Relatório de Avaliação">

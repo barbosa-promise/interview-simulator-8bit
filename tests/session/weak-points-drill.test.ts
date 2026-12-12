@@ -184,6 +184,7 @@ describe("weak-points-drill", () => {
 		expect(plan.persona.openingQuestion).toContain(
 			"Não mencionou leitura de EXPLAIN ANALYZE.",
 		);
+		expect(plan.persona.openingQuestion).not.toContain("..");
 		expect(plan.persona.probingRules.join("\n")).toContain(
 			"Não mencionou leitura de EXPLAIN ANALYZE.",
 		);
@@ -275,6 +276,7 @@ describe("weak-points-drill", () => {
 			expect(plan.persona.openingQuestion).toContain(
 				"No authentication or authorization design provided.",
 			);
+			expect(plan.persona.openingQuestion).not.toContain("..");
 		}
 	});
 
