@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import type {
 	JobPosting,
 	JobRequirementPriority,
@@ -6,6 +9,7 @@ import type {
 
 export interface RequirementsPreviewProps {
 	job: JobPosting;
+	onChangeJob?: () => void;
 }
 
 function formatSeniority(seniority: JobSeniority): string {
@@ -30,9 +34,9 @@ function formatSeniority(seniority: JobSeniority): string {
 function priorityBadgeClass(priority: JobRequirementPriority): string {
 	switch (priority) {
 		case "must_have":
-			return "border-amber-400 bg-amber-950/70 text-amber-200";
+			return "border-[var(--accent-amber)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]";
 		case "nice_to_have":
-			return "border-sky-400 bg-sky-950/70 text-sky-200";
+			return "border-[var(--accent-cyan)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]";
 		default: {
 			const _exhaustive: never = priority;
 			return _exhaustive;
@@ -53,43 +57,67 @@ function priorityLabel(priority: JobRequirementPriority): string {
 	}
 }
 
-export function RequirementsPreview({ job }: RequirementsPreviewProps) {
+export function RequirementsPreview({
+	job,
+	onChangeJob,
+}: RequirementsPreviewProps) {
+	const [isExpanded, setIsExpanded] = useState(false);
+
 	return (
-		<section className="pixel-panel p-4 space-y-3">
-			<div className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-slate-700 pb-2">
-				<div>
-					<h2 className="font-pixel-display text-xs text-emerald-400 uppercase">
-						Vaga Carregada
-					</h2>
-					<p className="text-2xl text-slate-100 mt-1">
-						{job.title} <span className="text-slate-400">na</span> {job.company}
+		<section className="bg-[var(--bg-input)] border border-[var(--border-subtle)] rounded-[6px] p-3 space-y-2.5">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<div className="min-w-0 space-y-1">
+					<p className="text-[13px] sm:text-[14px] text-[var(--text-primary)] font-bold leading-snug truncate">
+						{job.title} · {job.company}
 					</p>
+					<span className="inline-block font-tech-mono text-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] rounded-[3px] px-1.5 py-0.5 text-[var(--text-secondary)]">
+						Senioridade: {formatSeniority(job.seniority)}
+					</span>
 				</div>
-				<span className="border-2 border-slate-500 bg-slate-800 px-2.5 py-0.5 text-lg text-slate-200">
-					Senioridade: {formatSeniority(job.seniority)}
-				</span>
+
+				<div className="flex items-center gap-1.5 shrink-0">
+					<button
+						type="button"
+						aria-expanded={isExpanded}
+						onClick={() => setIsExpanded((prev) => !prev)}
+						className="neo-btn-ghost px-2.5 py-1 text-[11px]"
+					>
+						{isExpanded
+							? `Ocultar (${job.requirements.length})`
+							: `Requisitos (${job.requirements.length})`}
+					</button>
+
+					{onChangeJob ? (
+						<button
+							type="button"
+							onClick={onChangeJob}
+							className="neo-btn-ghost px-2.5 py-1 text-[11px] text-[var(--accent-amber)]"
+						>
+							Alterar
+						</button>
+					) : null}
+				</div>
 			</div>
 
-			<div className="space-y-2">
-				<p className="text-lg text-slate-300">
-					Requisitos identificados ({job.requirements.length}):
-				</p>
-				<ul className="flex flex-wrap gap-2">
-					{job.requirements.map((req) => (
-						<li
-							key={req.id}
-							className={`border-2 px-2.5 py-1 text-lg flex items-center gap-2 ${priorityBadgeClass(
-								req.priority,
-							)}`}
-						>
-							<span className="text-xs font-pixel-display uppercase opacity-80">
-								{priorityLabel(req.priority)}
-							</span>
-							<span>{req.label}</span>
-						</li>
-					))}
-				</ul>
-			</div>
+			{isExpanded ? (
+				<div className="pt-2.5 border-t border-[var(--border-subtle)]">
+					<ul className="flex flex-wrap gap-1.5">
+						{job.requirements.map((req) => (
+							<li
+								key={req.id}
+								className={`border rounded-[3px] px-2 py-1 text-[12px] flex items-center gap-1.5 ${priorityBadgeClass(
+									req.priority,
+								)}`}
+							>
+								<span className="font-pixel-hud text-[9px] uppercase opacity-90">
+									{priorityLabel(req.priority)}
+								</span>
+								<span className="text-[var(--text-primary)]">{req.label}</span>
+							</li>
+						))}
+					</ul>
+				</div>
+			) : null}
 		</section>
 	);
 }
