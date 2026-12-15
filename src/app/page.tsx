@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { startLocalSession } from "@/adapters/client-store/session-storage";
 import { RecentSessionsList } from "@/components/history/recent-sessions-list";
 import { JobIntakeForm } from "@/components/intake/job-intake-form";
@@ -89,10 +89,15 @@ function getNextLanguage(language: InterviewLanguage): InterviewLanguage {
 	}
 }
 
-function formatStartButtonLabel(status: StartStatus): string {
+function formatStartButtonLabel(
+	status: StartStatus,
+	sourceKind: HomeSource["kind"],
+): string {
 	switch (status) {
 		case "idle":
-			return "Quickstart · Começar Agora →";
+			return sourceKind === "preset"
+				? "Quickstart · Começar Agora →"
+				: "Iniciar Entrevista →";
 		case "generating":
 			return "Gerando...";
 		case "starting":
@@ -309,104 +314,82 @@ export default function HomePage() {
 	}
 
 	function renderSheet(activeSheet: HomeSheet) {
+		if (activeSheet.kind === "closed") {
+			return null;
+		}
+
+		let title: string;
+		let body: ReactNode;
 		switch (activeSheet.kind) {
-			case "closed":
-				return null;
 			case "custom_job":
-				return (
-					<div
-						className="fixed inset-0 z-50 bg-[rgba(5,7,12,0.72)] backdrop-blur-[2px] flex items-end md:items-center justify-center md:p-5"
-						onClick={(event) => {
-							if (event.target === event.currentTarget) {
-								setSheet({ kind: "closed" });
-							}
-						}}
-					>
-						<div
-							role="dialog"
-							aria-modal="true"
-							aria-labelledby="home-sheet-title"
-							className="w-full max-w-[520px] max-h-[88dvh] overflow-y-auto bg-[var(--bg-surface)] border-t-2 md:border-2 border-[var(--accent-amber)] rounded-t-[14px] md:rounded-[8px] p-4 sm:p-5 space-y-4 shadow-[0_24px_70px_rgba(0,0,0,0.65)]"
-						>
-							<div className="flex items-center justify-between gap-2">
-								<h2
-									id="home-sheet-title"
-									className="font-pixel-hud text-[11px] font-bold text-[var(--accent-amber)] tracking-[0.03em]"
-								>
-									COLAR SUA VAGA
-								</h2>
-								<button
-									type="button"
-									aria-label="Fechar"
-									onClick={() => setSheet({ kind: "closed" })}
-									className="w-[30px] h-[30px] rounded-[3px] bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] hover:border-[var(--accent-amber)] text-[var(--text-primary)] grid place-items-center cursor-pointer transition-colors"
-								>
-									<CloseIcon size={14} />
-								</button>
-							</div>
-
-							<JobIntakeForm onJobIngested={handleCustomJobIngested} embedded />
-						</div>
-					</div>
-				);
+				title = "COLAR SUA VAGA";
+				body = <JobIntakeForm onJobIngested={handleCustomJobIngested} />;
+				break;
 			case "tune_persona":
-				return (
-					<div
-						className="fixed inset-0 z-50 bg-[rgba(5,7,12,0.72)] backdrop-blur-[2px] flex items-end md:items-center justify-center md:p-5"
-						onClick={(event) => {
-							if (event.target === event.currentTarget) {
-								setSheet({ kind: "closed" });
-							}
-						}}
-					>
-						<div
-							role="dialog"
-							aria-modal="true"
-							aria-labelledby="home-sheet-title"
-							className="w-full max-w-[520px] max-h-[88dvh] overflow-y-auto bg-[var(--bg-surface)] border-t-2 md:border-2 border-[var(--accent-amber)] rounded-t-[14px] md:rounded-[8px] p-4 sm:p-5 space-y-4 shadow-[0_24px_70px_rgba(0,0,0,0.65)]"
+				title = "CALIBRAR ENTREVISTADOR";
+				body = (
+					<>
+						<PersonaTraitChips
+							traits={traits}
+							onTraitsChange={handleTraitsChange}
+						/>
+
+						<p className="text-[12px] text-[var(--text-dim)]">
+							Os ajustes atualizam o visual e o estilo do entrevistador na hora.
+						</p>
+
+						<button
+							type="button"
+							onClick={() => setSheet({ kind: "closed" })}
+							className="neo-btn-primary w-full py-3 text-[14px]"
 						>
-							<div className="flex items-center justify-between gap-2">
-								<h2
-									id="home-sheet-title"
-									className="font-pixel-hud text-[11px] font-bold text-[var(--accent-amber)] tracking-[0.03em]"
-								>
-									CALIBRAR ENTREVISTADOR
-								</h2>
-								<button
-									type="button"
-									aria-label="Fechar"
-									onClick={() => setSheet({ kind: "closed" })}
-									className="w-[30px] h-[30px] rounded-[3px] bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] hover:border-[var(--accent-amber)] text-[var(--text-primary)] grid place-items-center cursor-pointer transition-colors"
-								>
-									<CloseIcon size={14} />
-								</button>
-							</div>
-
-							<PersonaTraitChips
-								traits={traits}
-								onTraitsChange={handleTraitsChange}
-							/>
-
-							<p className="text-[12px] text-[var(--text-dim)]">
-								Os ajustes atualizam o visual e o estilo do entrevistador na
-								hora.
-							</p>
-
-							<button
-								type="button"
-								onClick={() => setSheet({ kind: "closed" })}
-								className="neo-btn-primary w-full py-3 text-[14px]"
-							>
-								Aplicar
-							</button>
-						</div>
-					</div>
+							Aplicar
+						</button>
+					</>
 				);
+				break;
 			default: {
 				const _exhaustive: never = activeSheet;
 				return _exhaustive;
 			}
 		}
+
+		return (
+			<div
+				className="fixed inset-0 z-50 bg-[rgba(5,7,12,0.72)] backdrop-blur-[2px] flex items-end md:items-center justify-center md:p-5"
+				onClick={(event) => {
+					if (event.target === event.currentTarget) {
+						setSheet({ kind: "closed" });
+					}
+				}}
+			>
+				<div
+					role="dialog"
+					aria-modal="true"
+					aria-labelledby="home-sheet-title"
+					className="w-full max-w-[520px] max-h-[88dvh] overflow-y-auto bg-[var(--bg-surface)] border-t-2 md:border-2 border-[var(--accent-amber)] rounded-t-[14px] md:rounded-[8px] p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-5 space-y-4 shadow-[0_24px_70px_rgba(0,0,0,0.65)]"
+				>
+					<div className="flex items-center justify-between gap-2">
+						<h2
+							id="home-sheet-title"
+							className="font-pixel-hud text-[11px] font-bold text-[var(--accent-amber)] tracking-[0.03em]"
+						>
+							{title}
+						</h2>
+						<button
+							type="button"
+							aria-label="Fechar"
+							onClick={() => setSheet({ kind: "closed" })}
+							className="w-[30px] h-[30px] rounded-[3px] bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] hover:border-[var(--accent-amber)] text-[var(--text-primary)] grid place-items-center cursor-pointer transition-colors"
+						>
+							<CloseIcon size={14} />
+						</button>
+					</div>
+
+					{body}
+				</div>
+			</div>
+		);
 	}
 
 	const isBusy = startStatus !== "idle";
@@ -439,7 +422,8 @@ export default function HomePage() {
 						<OfficeScene
 							appearance={appearance}
 							expression={expression}
-							className="w-full h-full border-0 rounded-none"
+							framed={false}
+							className="h-full"
 						/>
 
 						<div className="absolute top-2.5 left-2.5 right-2.5 z-30 flex items-center justify-between pointer-events-none">
@@ -557,7 +541,7 @@ export default function HomePage() {
 								onClick={handleStartInterview}
 								className="neo-btn-primary neo-btn-emerald w-full md:w-auto px-5 py-3 text-[15px] shrink-0"
 							>
-								{formatStartButtonLabel(startStatus)}
+								{formatStartButtonLabel(startStatus, source.kind)}
 							</button>
 						</div>
 					</section>

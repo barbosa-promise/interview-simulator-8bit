@@ -9,8 +9,6 @@ export type PhaseHudVariant = "desktop" | "mobile";
 
 export interface PhaseHudProps {
 	currentPhase: InterviewPhase;
-	turnCount: number;
-	maxTurns: number;
 	isCompleted?: boolean;
 	variant?: PhaseHudVariant;
 	focusLabel?: string;

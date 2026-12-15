@@ -11,6 +11,7 @@ export interface OfficeSceneProps {
 	appearance: SpriteAppearance;
 	expression: InterviewerExpression;
 	isSpeaking?: boolean;
+	framed?: boolean;
 	className?: string;
 }
 
@@ -51,13 +52,17 @@ export function OfficeScene({
 	appearance,
 	expression,
 	isSpeaking = false,
+	framed = true,
 	className = "",
 }: OfficeSceneProps) {
 	const colors = getPaletteColors(appearance.lightingPalette);
+	const frameClasses = framed
+		? "border-2 border-[var(--border-pixel)] rounded-[3px] aspect-[5/3]"
+		: "";
 
 	return (
 		<div
-			className={`relative overflow-hidden border-2 border-[var(--border-pixel)] rounded-[3px] aspect-[5/3] w-full ${className}`}
+			className={`relative overflow-hidden w-full ${frameClasses} ${className}`}
 			style={{ backgroundColor: colors.wall }}
 		>
 			<svg

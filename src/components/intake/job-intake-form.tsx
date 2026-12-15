@@ -5,15 +5,11 @@ import { IngestJobOutcomeSchema, type JobPosting } from "@/domain/job";
 
 export interface JobIntakeFormProps {
 	onJobIngested: (job: JobPosting) => void;
-	embedded?: boolean;
 }
 
 type IntakeTab = "text" | "url";
 
-export function JobIntakeForm({
-	onJobIngested,
-	embedded = false,
-}: JobIntakeFormProps) {
+export function JobIntakeForm({ onJobIngested }: JobIntakeFormProps) {
 	const [activeTab, setActiveTab] = useState<IntakeTab>("text");
 	const [rawText, setRawText] = useState("");
 	const [url, setUrl] = useState("");
@@ -103,22 +99,12 @@ export function JobIntakeForm({
 		}
 	}
 
-	const containerClass = embedded
-		? "space-y-3.5"
-		: "neo-card p-4 space-y-3.5 border-[var(--border-pixel)]";
-
 	return (
-		<section className={containerClass}>
+		<section className="space-y-3.5">
 			<div className="flex items-center justify-between gap-2 flex-wrap">
-				{embedded ? (
-					<p className="text-[13px] text-[var(--text-secondary)]">
-						Cole a descrição completa ou informe o link público da vaga.
-					</p>
-				) : (
-					<h2 className="font-pixel-hud text-[10px] font-bold text-[var(--accent-amber)] uppercase tracking-[0.03em]">
-						Dados da Vaga
-					</h2>
-				)}
+				<p className="text-[13px] text-[var(--text-secondary)]">
+					Cole a descrição completa ou informe o link público da vaga.
+				</p>
 
 				<div
 					role="tablist"
@@ -194,7 +180,7 @@ export function JobIntakeForm({
 							value={rawText}
 							onChange={(e) => setRawText(e.target.value)}
 							placeholder="Cole aqui o título, responsabilidades e requisitos da vaga..."
-							className="neo-input w-full p-2.5 text-[13px] leading-relaxed resize-none placeholder:text-[var(--text-dim)]"
+							className="neo-input w-full p-2.5 text-base sm:text-[13px] leading-relaxed resize-none placeholder:text-[var(--text-dim)]"
 						/>
 					</div>
 				) : (
@@ -211,7 +197,7 @@ export function JobIntakeForm({
 							value={url}
 							onChange={(e) => setUrl(e.target.value)}
 							placeholder="https://www.linkedin.com/jobs/view/1234567890/"
-							className="neo-input w-full px-3 py-2.5 text-[13px] font-tech-mono placeholder:text-[var(--text-dim)]"
+							className="neo-input w-full px-3 py-2.5 text-base sm:text-[13px] font-tech-mono placeholder:text-[var(--text-dim)]"
 						/>
 					</div>
 				)}

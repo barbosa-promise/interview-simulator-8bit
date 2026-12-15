@@ -89,7 +89,7 @@
 		align-items: center;
 		justify-content: center;
 		gap: 8px;
-		border: none;
+		border: 1px solid transparent;
 		border-radius: 3px;
 		font-weight: 700;
 		color: #0b0e17;
@@ -116,6 +116,12 @@
 	.neo-btn-primary:disabled {
 		opacity: 0.5;
 		cursor: not-allowed;
+	}
+
+	.neo-btn-primary:focus-visible,
+	.neo-btn-ghost:focus-visible {
+		outline: 2px solid var(--accent-amber);
+		outline-offset: 2px;
 	}
 
 	.neo-btn-emerald {

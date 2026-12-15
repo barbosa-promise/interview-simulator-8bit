@@ -102,14 +102,14 @@ function getScoreTone(score: number): RankTone {
 
 function getShortTabLabel(label: string): string {
 	const cleaned = label.trim();
-	if (cleaned.length <= 16) {
+	if (cleaned.length <= 18) {
 		return cleaned;
 	}
-	const firstWord = cleaned.split(/\s+/)[0] ?? cleaned;
-	if (firstWord.length >= 4 && firstWord.length <= 14) {
-		return firstWord;
+	const prefix = cleaned.split(/[:(—–-]/)[0]?.trim() ?? cleaned;
+	if (prefix.length >= 4 && prefix.length <= 18) {
+		return prefix;
 	}
-	return `${cleaned.slice(0, 14).trimEnd()}…`;
+	return `${cleaned.slice(0, 17).trimEnd()}…`;
 }
 
 function renderScorePips(score: number) {
@@ -193,7 +193,7 @@ export function RetroScorecard({
 
 	return (
 		<section
-			className="h-dvh flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+			className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]"
 			aria-label="Relatório de Avaliação"
 		>
 			<header className="shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] px-3.5 lg:px-8 py-2.5 flex items-center justify-between gap-2.5">
@@ -232,10 +232,9 @@ export function RetroScorecard({
 					) : null}
 					<Link
 						href="/"
-						className="neo-btn-primary neo-btn-emerald px-3 py-1.5 text-xs whitespace-nowrap"
+						className="hidden lg:inline-flex neo-btn-primary neo-btn-emerald px-3 py-1.5 text-xs whitespace-nowrap"
 					>
-						<span className="lg:hidden">Nova →</span>
-						<span className="hidden lg:inline">Nova Entrevista →</span>
+						Nova Entrevista →
 					</Link>
 				</div>
 			</header>
@@ -323,6 +322,7 @@ export function RetroScorecard({
 								<button
 									key={criterion.criterionId}
 									type="button"
+									aria-pressed={isActive}
 									onClick={() => setSelectedCriterionId(criterion.criterionId)}
 									className={`w-full text-left rounded-[8px] p-3.5 flex flex-col gap-2 cursor-pointer transition-colors ${
 										isActive
@@ -495,9 +495,6 @@ export function RetroScorecard({
 
 			{isTranscriptOpen && hasTranscript && turns ? (
 				<div
-					role="dialog"
-					aria-modal="true"
-					aria-label="Transcrição da conversa"
 					className="fixed inset-0 z-50 bg-[#05070c]/80 flex items-end lg:items-center justify-center lg:p-6"
 					onClick={(event) => {
 						if (event.target === event.currentTarget) {
@@ -505,7 +502,12 @@ export function RetroScorecard({
 						}
 					}}
 				>
-					<div className="w-full max-w-2xl max-h-[82dvh] flex flex-col bg-[var(--bg-surface)] border-t-2 lg:border-2 border-[var(--accent-amber)] rounded-t-[14px] lg:rounded-[8px] overflow-hidden">
+					<div
+						role="dialog"
+						aria-modal="true"
+						aria-label="Transcrição da conversa"
+						className="w-full max-w-2xl max-h-[82dvh] flex flex-col bg-[var(--bg-surface)] border-t-2 lg:border-2 border-[var(--accent-amber)] rounded-t-[14px] lg:rounded-[8px] overflow-hidden"
+					>
 						<div className="shrink-0 flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border-subtle)]">
 							<span className="font-pixel-hud text-[10px] uppercase text-[var(--accent-cyan)]">
 								Transcrição da Conversa ({turns.length} turnos)
@@ -520,7 +522,7 @@ export function RetroScorecard({
 							</button>
 						</div>
 
-						<div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+						<div className="flex-1 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:pb-4 space-y-2.5">
 							{turns.map((turn, idx) => {
 								switch (turn.speaker) {
 									case "interviewer":

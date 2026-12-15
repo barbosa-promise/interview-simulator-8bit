@@ -90,27 +90,6 @@ export function MicIcon({ className, size = 16 }: IconProps) {
 	);
 }
 
-export function VolumeIcon({ className, size = 16 }: IconProps) {
-	return (
-		<svg
-			width={size}
-			height={size}
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			strokeWidth={2}
-			strokeLinecap="round"
-			strokeLinejoin="round"
-			aria-hidden="true"
-			className={className}
-		>
-			<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-			<path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-			<path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-		</svg>
-	);
-}
-
 export function ReplayIcon({ className, size = 16 }: IconProps) {
 	return (
 		<svg
@@ -147,26 +126,6 @@ export function ArrowLeftIcon({ className, size = 16 }: IconProps) {
 		>
 			<line x1="19" x2="5" y1="12" y2="12" />
 			<polyline points="12 19 5 12 12 5" />
-		</svg>
-	);
-}
-
-export function SendIcon({ className, size = 16 }: IconProps) {
-	return (
-		<svg
-			width={size}
-			height={size}
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			strokeWidth={2.2}
-			strokeLinecap="round"
-			strokeLinejoin="round"
-			aria-hidden="true"
-			className={className}
-		>
-			<line x1="22" x2="11" y1="2" y2="13" />
-			<polygon points="22 2 15 22 11 13 2 9 22 2" />
 		</svg>
 	);
 }

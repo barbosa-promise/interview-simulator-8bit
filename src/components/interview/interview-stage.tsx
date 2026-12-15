@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import {
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+	type FormEvent,
+	type KeyboardEvent,
+} from "react";
 import { z } from "zod";
 import {
 	startLocalSession,
@@ -127,6 +134,13 @@ const RIGOR_LABELS: Record<PersonaRigor, string> = {
 	standard: "Padrão",
 	challenging: "Desafiador",
 };
+
+const STATIC_WAVE_BAR_HEIGHTS = [
+	"h-[6px]",
+	"h-[10px]",
+	"h-[8px]",
+	"h-[5px]",
+] as const;
 
 type RadarItemStatus = "explored" | "focus" | "pending";
 
@@ -472,6 +486,7 @@ export function InterviewStage({
 	>({});
 
 	const feedRef = useRef<HTMLDivElement | null>(null);
+	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const sessionRef = useRef<InterviewSession>(session);
 	const turnsRef = useRef<readonly InterviewTurn[]>(turns);
 	const reportRef = useRef<EvaluationReport | null>(report);
@@ -509,6 +524,15 @@ export function InterviewStage({
 			behavior: "smooth",
 		});
 	}, [turns.length, streamingMessage]);
+
+	useEffect(() => {
+		const textarea = textareaRef.current;
+		if (!textarea) {
+			return;
+		}
+		textarea.style.height = "auto";
+		textarea.style.height = `${Math.min(textarea.scrollHeight, 112)}px`;
+	}, [candidateInput]);
 
 	function handleStartWeakPointsDrill() {
 		if (!report || isStartingDrill) {
@@ -713,14 +737,13 @@ export function InterviewStage({
 		}
 	}
 
-	async function handleSubmitTurn(event: FormEvent<HTMLFormElement>) {
-		event.preventDefault();
+	async function submitCurrentAnswer() {
 		const mergedInput = appendTranscript(
 			candidateInput,
 			voice.interimTranscript,
 		);
 		const trimmed = mergedInput.trim();
-		if (!trimmed || isStreaming || isEvaluating) {
+		if (!trimmed || isStreaming || isEvaluating || hudState.isCompleted) {
 			return;
 		}
 
@@ -858,6 +881,7 @@ export function InterviewStage({
 				);
 				turnsRef.current = restoredTurns;
 				setTurns(restoredTurns);
+				setCandidateInput((prev) => (prev.trim().length === 0 ? trimmed : prev));
 			}
 			setErrorMessage(
 				error instanceof Error
@@ -868,6 +892,22 @@ export function InterviewStage({
 		} finally {
 			optimisticTurnIdRef.current = null;
 			setIsStreaming(false);
+		}
+	}
+
+	function handleSubmitTurn(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		void submitCurrentAnswer();
+	}
+
+	function handleTextareaKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+		if (
+			event.key === "Enter" &&
+			!event.shiftKey &&
+			!event.nativeEvent.isComposing
+		) {
+			event.preventDefault();
+			void submitCurrentAnswer();
 		}
 	}
 
@@ -948,8 +988,14 @@ export function InterviewStage({
 						<ArrowLeftIcon size={15} />
 					</Link>
 					<h1 className="font-bold text-sm truncate">{job.title}</h1>
-					<span className="font-pixel-hud text-[10px] font-bold text-[var(--accent-amber)] bg-[var(--bg-input)] border border-[var(--border-subtle)] px-2 py-1 rounded-[3px] whitespace-nowrap shrink-0">
-						{formattedTurnCount}
+					<span
+						className={`font-pixel-hud text-[10px] font-bold px-2 py-1 rounded-[3px] border whitespace-nowrap shrink-0 ${
+							hudState.isCompleted
+								? "text-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)]"
+								: "text-[var(--accent-amber)] bg-[var(--bg-input)] border-[var(--border-subtle)]"
+						}`}
+					>
+						{hudState.isCompleted ? "FINALIZADA" : formattedTurnCount}
 					</span>
 				</div>
 
@@ -957,8 +1003,6 @@ export function InterviewStage({
 					<PhaseHud
 						variant="desktop"
 						currentPhase={phase}
-						turnCount={hudState.turnCount}
-						maxTurns={hudState.maxTurns}
 						isCompleted={hudState.isCompleted}
 					/>
 				</div>
@@ -983,12 +1027,13 @@ export function InterviewStage({
 			<div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden lg:px-6 lg:py-[18px] lg:gap-5">
 				<aside className="lg:w-[410px] shrink-0 bg-[var(--bg-surface)] border-b lg:border border-[var(--border-subtle)] lg:rounded-[8px] px-3.5 py-2.5 lg:p-4 flex flex-col gap-2.5 lg:gap-3.5 lg:min-h-0">
 					<div className="flex flex-row lg:flex-col items-center lg:items-stretch gap-3 shrink-0">
-						<OfficeScene
-							appearance={persona.appearance}
-							expression={expression}
-							isSpeaking={isStreaming || voice.isSpeaking}
-							className="w-[124px] lg:w-full shrink-0"
-						/>
+						<div className="w-[124px] lg:w-full shrink-0">
+							<OfficeScene
+								appearance={persona.appearance}
+								expression={expression}
+								isSpeaking={isStreaming || voice.isSpeaking}
+							/>
+						</div>
 
 						<div className="flex-1 min-w-0 flex flex-col gap-1.5">
 							<div>
@@ -1022,13 +1067,15 @@ export function InterviewStage({
 											}`}
 										>
 											<span className="inline-flex items-end gap-[2px] h-3 mr-0.5">
-												{[0, 1, 2, 3].map((barIdx) => (
+												{STATIC_WAVE_BAR_HEIGHTS.map((heightClass, barIdx) => (
 													<span
 														key={barIdx}
 														className={
-															voice.autoSpeak
+															voice.isSpeaking
 																? "wave-bar"
-																: "w-[2.5px] h-[3px] bg-current opacity-40"
+																: voice.autoSpeak
+																	? `w-[2.5px] ${heightClass} bg-current opacity-85`
+																	: "w-[2.5px] h-[3px] bg-current opacity-40"
 														}
 													/>
 												))}
@@ -1058,7 +1105,11 @@ export function InterviewStage({
 													: "bg-[var(--bg-surface-alt)] border-[var(--border-subtle)] hover:border-[var(--accent-cyan)] text-[var(--text-secondary)] hover:text-[var(--accent-cyan)]"
 											}`}
 										>
-											<ReplayIcon size={13} />
+											{voice.isSpeaking ? (
+												<CloseIcon size={12} />
+											) : (
+												<ReplayIcon size={13} />
+											)}
 										</button>
 									</>
 								) : null}
@@ -1070,8 +1121,6 @@ export function InterviewStage({
 						<PhaseHud
 							variant="mobile"
 							currentPhase={phase}
-							turnCount={hudState.turnCount}
-							maxTurns={hudState.maxTurns}
 							isCompleted={hudState.isCompleted}
 							focusLabel={activeFocusLabel}
 						/>
@@ -1168,7 +1217,6 @@ export function InterviewStage({
 							<div className="rounded-[8px] px-3.5 py-3 space-y-1 bg-[var(--bg-surface-alt)] border border-[var(--accent-amber)] border-l-4 text-[15px] font-medium">
 								<div className="font-pixel-hud text-[9px] font-bold uppercase text-[var(--accent-amber)] flex items-center justify-between gap-2">
 									<span>{persona.displayName} · RESPONDENDO</span>
-									<span className="animate-pulse">▌</span>
 								</div>
 								<p className="leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
 									{streamingMessage}
@@ -1232,58 +1280,71 @@ export function InterviewStage({
 							</div>
 						) : null}
 
-						<form
-							onSubmit={handleSubmitTurn}
-							className="flex items-center gap-2"
-						>
-							{voice.sttSupported ? (
-								<button
-									type="button"
-									disabled={
-										isStreaming || isEvaluating || hudState.isCompleted
-									}
-									onClick={voice.toggleListening}
-									aria-pressed={voice.isListening}
-									aria-label={
-										voice.isListening
-											? "Parar gravação de voz"
-											: "Responder por voz"
-									}
-									className={`h-11 px-3 rounded-[3px] border-[1.5px] font-pixel-hud text-[10px] font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
-										voice.isListening
-											? "bg-[var(--accent-rose)] border-[var(--accent-rose)] text-[#0b0e17]"
-											: "bg-[var(--accent-cyan-soft)] border-[var(--accent-cyan)] text-[var(--accent-cyan)]"
-									}`}
-								>
-									<MicIcon size={14} />
-									<span>{voice.isListening ? "PARAR" : "VOZ"}</span>
-								</button>
-							) : null}
-
-							<input
-								id="candidate-response"
-								type="text"
-								value={candidateInput}
-								onChange={(e) => setCandidateInput(e.target.value)}
-								disabled={isStreaming || isEvaluating || hudState.isCompleted}
-								autoComplete="off"
-								aria-label={`Sua resposta (${persona.traits.language})`}
-								placeholder={
-									voice.isListening
-										? "Ouvindo sua voz..."
-										: "Ou digite aqui..."
-								}
-								className="neo-input flex-1 h-11 px-3 text-sm min-w-0 disabled:opacity-50"
-							/>
-
+						{hudState.isCompleted ? (
 							<button
-								type="submit"
-								disabled={!canSubmit}
-								className="neo-btn-primary h-11 px-3.5 text-sm shrink-0 whitespace-nowrap"
+								type="button"
+								onClick={handleEvaluate}
+								disabled={isEvaluating}
+								className="neo-btn-primary neo-btn-emerald w-full min-h-[44px] px-4 py-2.5 text-sm"
 							>
-								{isStreaming ? "Aguardando..." : "Enviar →"}
+								{isEvaluating
+									? "Gerando Scorecard..."
+									: "Entrevista concluída · Gerar Scorecard →"}
 							</button>
-						</form>
+						) : (
+							<form
+								onSubmit={handleSubmitTurn}
+								className="flex items-end gap-2"
+							>
+								{voice.sttSupported ? (
+									<button
+										type="button"
+										disabled={isStreaming || isEvaluating}
+										onClick={voice.toggleListening}
+										aria-pressed={voice.isListening}
+										aria-label={
+											voice.isListening
+												? "Parar gravação de voz"
+												: "Responder por voz"
+										}
+										className={`h-11 px-3 rounded-[3px] border-[1.5px] font-pixel-hud text-[10px] font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+											voice.isListening
+												? "bg-[var(--accent-rose)] border-[var(--accent-rose)] text-[#0b0e17]"
+												: "bg-[var(--accent-cyan-soft)] border-[var(--accent-cyan)] text-[var(--accent-cyan)]"
+										}`}
+									>
+										<MicIcon size={14} />
+										<span>{voice.isListening ? "PARAR" : "VOZ"}</span>
+									</button>
+								) : null}
+
+								<textarea
+									ref={textareaRef}
+									id="candidate-response"
+									rows={1}
+									value={candidateInput}
+									onChange={(e) => setCandidateInput(e.target.value)}
+									onKeyDown={handleTextareaKeyDown}
+									disabled={isStreaming || isEvaluating}
+									autoComplete="off"
+									aria-label={`Sua resposta (${persona.traits.language})`}
+									placeholder={
+										voice.isListening
+											? "Ouvindo sua voz..."
+											: "Ou digite aqui..."
+									}
+									className="neo-input flex-1 min-h-[44px] max-h-28 py-2.5 px-3 text-base sm:text-sm leading-snug resize-none overflow-y-auto min-w-0 disabled:opacity-50"
+								/>
+
+								<button
+									type="submit"
+									disabled={!canSubmit}
+									className="neo-btn-primary h-11 px-3.5 text-sm shrink-0 whitespace-nowrap"
+								>
+									{isStreaming ? "Aguardando..." : "Enviar →"}
+								</button>
+							</form>
+						)}
 					</div>
 				</section>
 			</div>
