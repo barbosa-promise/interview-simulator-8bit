@@ -8,6 +8,7 @@ import {
 	type RecentSessionStatus,
 	type RecentSessionSummary,
 } from "@/adapters/client-store/session-storage";
+import { CloseIcon } from "@/components/ui/icons";
 import type { SessionId } from "@/domain/ids";
 
 const INITIAL_VISIBLE_COUNT = 5;
@@ -23,12 +24,12 @@ interface StatusPresentation {
 
 function getScoreBadgeClassName(overallScore: number): string {
 	if (overallScore >= 4) {
-		return "border-emerald-500/80 bg-emerald-950/60 text-emerald-300";
+		return "border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]";
 	}
 	if (overallScore >= 3) {
-		return "border-amber-500/80 bg-amber-950/60 text-amber-300";
+		return "border-[var(--accent-amber)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]";
 	}
-	return "border-rose-500/80 bg-rose-950/60 text-rose-300";
+	return "border-[var(--accent-rose)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]";
 }
 
 function getStatusPresentation(status: RecentSessionStatus): StatusPresentation {
@@ -36,27 +37,30 @@ function getStatusPresentation(status: RecentSessionStatus): StatusPresentation 
 		case "in_progress":
 			return {
 				badgeLabel: `Em andamento (${status.turnCount}/${status.maxTurns})`,
-				badgeClassName: "border-sky-500/70 bg-sky-950/50 text-sky-300",
-				actionLabel: "Continuar ▶",
-				actionClassName: "bg-emerald-500 text-slate-950",
+				badgeClassName:
+					"border-[var(--accent-cyan)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]",
+				actionLabel: "Continuar →",
+				actionClassName: "neo-btn-primary neo-btn-emerald",
 				scoreLabel: null,
 				scoreClassName: null,
 			};
 		case "completed_without_report":
 			return {
 				badgeLabel: "Sem avaliação",
-				badgeClassName: "border-amber-500/70 bg-amber-950/50 text-amber-300",
-				actionLabel: "Avaliar ▶",
-				actionClassName: "bg-amber-400 text-slate-950",
+				badgeClassName:
+					"border-[var(--accent-amber)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]",
+				actionLabel: "Avaliar →",
+				actionClassName: "neo-btn-primary",
 				scoreLabel: null,
 				scoreClassName: null,
 			};
 		case "evaluated":
 			return {
 				badgeLabel: "Concluída",
-				badgeClassName: "border-emerald-500/70 bg-emerald-950/50 text-emerald-300",
+				badgeClassName:
+					"border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]",
 				actionLabel: "Ver Scorecard",
-				actionClassName: "bg-sky-400 text-slate-950",
+				actionClassName: "neo-btn-ghost",
 				scoreLabel: `${status.overallScore.toFixed(1)}/5`,
 				scoreClassName: getScoreBadgeClassName(status.overallScore),
 			};
@@ -98,31 +102,34 @@ export function RecentSessionsList() {
 	}
 
 	return (
-		<section className="pixel-panel p-3 space-y-2.5" aria-label="Sessões Recentes">
+		<section
+			className="neo-card w-full p-4 md:p-5 space-y-3 border-[1.5px] border-[var(--border-pixel)]"
+			aria-label="Sessões Recentes"
+		>
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<h2 className="font-pixel-display text-[11px] text-amber-400 uppercase">
+				<h2 className="font-pixel-hud text-[10px] font-bold text-[var(--accent-amber)] uppercase tracking-[0.03em]">
 					Sessões Recentes
 				</h2>
-				<span className="text-sm text-slate-400">
+				<span className="font-tech-mono text-[11px] text-[var(--text-dim)]">
 					Salvas localmente ({sessions.length})
 				</span>
 			</div>
 
-			<ul className="space-y-1.5">
+			<ul className="space-y-2">
 				{visibleSessions.map((item) => {
 					const presentation = getStatusPresentation(item.status);
 					return (
 						<li
 							key={item.sessionId}
-							className="border-2 border-slate-700 bg-slate-900/70 px-2.5 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+							className="bg-[var(--bg-input)] border border-[var(--border-subtle)] hover:border-[var(--border-pixel)] rounded-[6px] px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 transition-colors"
 						>
 							<div className="min-w-0 flex-1 space-y-0.5">
-								<p className="font-pixel-display text-[10px] leading-snug text-slate-100 truncate">
-									{item.jobTitle} — {item.company}
+								<p className="text-sm font-semibold leading-snug text-[var(--text-primary)] truncate">
+									{item.jobTitle} · {item.company}
 								</p>
-								<p className="text-xs text-slate-400 truncate">
+								<p className="font-tech-mono text-[11px] text-[var(--text-secondary)] truncate">
 									Entrevistador:{" "}
-									<span className="text-amber-300/90">
+									<span className="text-[var(--accent-amber)]">
 										{item.interviewerName}
 									</span>
 								</p>
@@ -130,7 +137,7 @@ export function RecentSessionsList() {
 
 							<div className="flex flex-wrap items-center gap-2 shrink-0">
 								<span
-									className={`inline-block border px-1.5 py-0.5 text-xs ${presentation.badgeClassName}`}
+									className={`inline-flex items-center rounded-[3px] border px-2 py-0.5 font-pixel-hud text-[9px] font-bold uppercase whitespace-nowrap ${presentation.badgeClassName}`}
 								>
 									{presentation.badgeLabel}
 								</span>
@@ -138,7 +145,7 @@ export function RecentSessionsList() {
 								{presentation.scoreLabel !== null &&
 								presentation.scoreClassName !== null ? (
 									<span
-										className={`font-pixel-display text-[10px] border-2 px-1.5 py-0.5 ${presentation.scoreClassName}`}
+										className={`inline-flex items-center rounded-[3px] border px-2 py-0.5 font-tech-mono text-[11px] font-bold whitespace-nowrap ${presentation.scoreClassName}`}
 									>
 										{presentation.scoreLabel}
 									</span>
@@ -146,7 +153,7 @@ export function RecentSessionsList() {
 
 								<Link
 									href={`/sessions/${item.sessionId}`}
-									className={`pixel-button inline-block font-bold px-2.5 py-1 text-sm ${presentation.actionClassName}`}
+									className={`${presentation.actionClassName} px-3 py-1.5 text-xs whitespace-nowrap`}
 								>
 									{presentation.actionLabel}
 								</Link>
@@ -156,9 +163,9 @@ export function RecentSessionsList() {
 									onClick={() => handleRemove(item.sessionId)}
 									aria-label={`Remover sessão ${item.jobTitle}`}
 									title="Remover sessão"
-									className="border-2 border-slate-700 bg-slate-800/80 hover:border-rose-500 hover:text-rose-300 text-slate-400 px-2 py-1 text-sm leading-none cursor-pointer transition-colors"
+									className="w-[28px] h-[28px] rounded-[3px] bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] hover:border-[var(--accent-rose)] hover:text-[var(--accent-rose)] text-[var(--text-secondary)] grid place-items-center cursor-pointer transition-colors"
 								>
-									×
+									<CloseIcon size={13} />
 								</button>
 							</div>
 						</li>
@@ -171,7 +178,7 @@ export function RecentSessionsList() {
 					<button
 						type="button"
 						onClick={() => setShowAll((prev) => !prev)}
-						className="font-pixel-display text-[10px] text-sky-300 hover:text-amber-300 cursor-pointer"
+						className="font-pixel-hud text-[10px] font-bold uppercase text-[var(--accent-cyan)] hover:text-[var(--accent-amber)] cursor-pointer transition-colors"
 					>
 						{showAll ? "Mostrar menos" : `Ver todas (${sessions.length})`}
 					</button>

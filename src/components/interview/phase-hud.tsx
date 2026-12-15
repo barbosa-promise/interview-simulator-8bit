@@ -5,15 +5,33 @@ import {
 	type InterviewPhase,
 } from "@/domain/session";
 
+export type PhaseHudVariant = "desktop" | "mobile";
+
 export interface PhaseHudProps {
 	currentPhase: InterviewPhase;
-	turnCount: number;
-	maxTurns: number;
 	isCompleted?: boolean;
+	variant?: PhaseHudVariant;
+	focusLabel?: string;
 	className?: string;
 }
 
-function getPhaseLabel(phase: InterviewPhase): string {
+type PhaseStepState = "past" | "active" | "future";
+
+const DESKTOP_PILL_CLASSES: Record<PhaseStepState, string> = {
+	past: "text-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)]",
+	active:
+		"text-[var(--accent-amber)] bg-[var(--accent-amber-soft)] border-[var(--accent-amber)] font-bold",
+	future:
+		"text-[var(--text-dim)] bg-[var(--bg-input)] border-[var(--border-subtle)]",
+};
+
+const MOBILE_DOT_CLASSES: Record<PhaseStepState, string> = {
+	past: "w-2 h-[5px] bg-[var(--accent-emerald)]",
+	active: "w-[18px] h-[5px] bg-[var(--accent-amber)]",
+	future: "w-2 h-[5px] bg-[var(--border-subtle)]",
+};
+
+export function getPhaseLabel(phase: InterviewPhase): string {
 	switch (phase) {
 		case "intro":
 			return "Intro";
@@ -22,7 +40,7 @@ function getPhaseLabel(phase: InterviewPhase): string {
 		case "deep_dive":
 			return "Deep Dive";
 		case "candidate_questions":
-			return "Suas Perguntas";
+			return "Perguntas";
 		case "closing":
 			return "Closing";
 		default: {
@@ -32,60 +50,110 @@ function getPhaseLabel(phase: InterviewPhase): string {
 	}
 }
 
+function getStepState(
+	stepIndex: number,
+	currentIndex: number,
+	isCompleted: boolean,
+): PhaseStepState {
+	if (isCompleted || stepIndex < currentIndex) {
+		return "past";
+	}
+	if (stepIndex === currentIndex) {
+		return "active";
+	}
+	return "future";
+}
+
+function getStepPrefix(state: PhaseStepState): string {
+	switch (state) {
+		case "past":
+			return "✓ ";
+		case "active":
+			return "> ";
+		case "future":
+			return "";
+		default: {
+			const _exhaustive: never = state;
+			return _exhaustive;
+		}
+	}
+}
+
 export function PhaseHud({
 	currentPhase,
-	turnCount,
-	maxTurns,
 	isCompleted = false,
+	variant = "desktop",
+	focusLabel,
 	className = "",
 }: PhaseHudProps) {
 	const currentIndex = INTERVIEW_PHASE_ORDER.indexOf(currentPhase);
 
-	return (
-		<div
-			className={`pixel-panel p-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${className}`}
-		>
-			<div className="flex flex-wrap items-center gap-1.5" aria-label="Fases da entrevista">
-				{INTERVIEW_PHASE_ORDER.map((phase, idx) => {
-					const isActive = !isCompleted && phase === currentPhase;
-					const isPast = isCompleted || idx < currentIndex;
+	switch (variant) {
+		case "desktop":
+			return (
+				<div
+					className={`flex items-center gap-1.5 ${className}`}
+					aria-label="Fases da entrevista"
+				>
+					{INTERVIEW_PHASE_ORDER.map((phase, idx) => {
+						const state = getStepState(idx, currentIndex, isCompleted);
+						const isPast = state === "past";
 
-					let badgeStyle =
-						"border-slate-700 bg-slate-900/70 text-slate-500";
-					if (isActive) {
-						badgeStyle =
-							"border-amber-400 bg-amber-500/20 text-amber-300 shadow-[0_0_0_1px_rgba(251,191,36,0.4)]";
-					} else if (isPast) {
-						badgeStyle =
-							"border-emerald-600/80 bg-emerald-950/60 text-emerald-300";
-					}
-
-					return (
-						<div key={phase} className="flex items-center gap-1.5">
-							<span
-								className={`px-2 py-1 border-2 font-pixel-display text-[10px] uppercase tracking-wider ${badgeStyle}`}
-							>
-								{isPast ? "✓ " : isActive ? "▶ " : ""}
-								{getPhaseLabel(phase)}
-							</span>
-							{idx < INTERVIEW_PHASE_ORDER.length - 1 ? (
-								<span className="text-slate-600 text-xs select-none" aria-hidden="true">
-									-
+						return (
+							<div key={phase} className="flex items-center gap-1.5">
+								<span
+									className={`font-pixel-hud text-[10px] uppercase px-2.5 py-1 rounded-[3px] border whitespace-nowrap ${DESKTOP_PILL_CLASSES[state]}`}
+								>
+									{getStepPrefix(state)}
+									{getPhaseLabel(phase)}
 								</span>
-							) : null}
-						</div>
-					);
-				})}
-			</div>
+								{idx < INTERVIEW_PHASE_ORDER.length - 1 ? (
+									<span
+										aria-hidden="true"
+										className={`w-2.5 h-0.5 shrink-0 ${
+											isPast
+												? "bg-[var(--accent-emerald)]"
+												: "bg-[var(--border-subtle)]"
+										}`}
+									/>
+								) : null}
+							</div>
+						);
+					})}
+				</div>
+			);
+		case "mobile":
+			return (
+				<div
+					className={`flex items-center justify-between gap-2 min-w-0 ${className}`}
+					aria-label="Progresso da entrevista"
+				>
+					<div className="flex items-center gap-1 shrink-0">
+						{INTERVIEW_PHASE_ORDER.map((phase, idx) => {
+							const state = getStepState(idx, currentIndex, isCompleted);
+							return (
+								<span
+									key={phase}
+									aria-hidden="true"
+									className={MOBILE_DOT_CLASSES[state]}
+								/>
+							);
+						})}
+						<span className="font-pixel-hud text-[9px] uppercase text-[var(--accent-amber)] ml-1 whitespace-nowrap">
+							{isCompleted ? "Concluída" : getPhaseLabel(currentPhase)}
+						</span>
+					</div>
 
-			<div className="flex items-center gap-2 shrink-0">
-				<span className="font-pixel-display text-[10px] uppercase text-slate-400">
-					Turnos:
-				</span>
-				<span className="px-2 py-1 border-2 border-slate-600 bg-slate-950 font-pixel-display text-xs text-amber-300">
-					{turnCount} / {maxTurns}
-				</span>
-			</div>
-		</div>
-	);
+					{focusLabel ? (
+						<span className="font-tech-mono text-[10px] text-[var(--text-secondary)] truncate">
+							{focusLabel}
+						</span>
+					) : null}
+				</div>
+			);
+		default: {
+			const _exhaustive: never = variant;
+			return _exhaustive;
+		}
+	}
 }
