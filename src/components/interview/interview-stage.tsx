@@ -1,31 +1,32 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-	useCallback,
-	useEffect,
-	useRef,
-	useState,
-	type FormEvent,
-} from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import {
 	startLocalSession,
 	type StoredSessionBundle,
 } from "@/adapters/client-store/session-storage";
 import { OfficeScene } from "@/components/pixel/office-scene";
-import { RetroDialogBox } from "@/components/pixel/retro-dialog-box";
 import { RetroScorecard } from "@/components/scorecard/retro-scorecard";
+import {
+	ArrowLeftIcon,
+	CloseIcon,
+	MicIcon,
+	ReplayIcon,
+} from "@/components/ui/icons";
 import {
 	EvaluationReportSchema,
 	type EvaluationReport,
 } from "@/domain/evaluation";
 import { parseTurnId, type TurnId } from "@/domain/ids";
-import type { JobPosting } from "@/domain/job";
+import type { JobPosting, JobRequirement } from "@/domain/job";
 import {
 	InterviewerExpressionSchema,
 	type InterviewerExpression,
 	type InterviewerPersona,
+	type PersonaRigor,
 } from "@/domain/persona";
 import {
 	InterviewPhaseSchema,
@@ -39,7 +40,7 @@ import {
 } from "@/domain/session";
 import { buildWeakPointsDrillConfig } from "@/engine/session/weak-points-drill";
 import { appendTranscript } from "@/lib/voice/speech-utils";
-import { PhaseHud } from "./phase-hud";
+import { getPhaseLabel, PhaseHud } from "./phase-hud";
 import { SuggestedAnswerCard } from "./suggested-answer-card";
 import { useVoiceInterview } from "./use-voice-interview";
 
@@ -84,6 +85,101 @@ const SseEventSchema = z.discriminatedUnion("type", [
 ]);
 
 type ParsedSseEvent = z.infer<typeof SseEventSchema>;
+
+const EXPRESSION_BADGE_MAP: Record<
+	InterviewerExpression,
+	{ readonly label: string; readonly className: string }
+> = {
+	neutral: {
+		label: "NEUTRO",
+		className:
+			"text-[var(--text-secondary)] bg-[var(--bg-surface-alt)] border-[var(--border-pixel)]",
+	},
+	enthusiastic: {
+		label: "ENTUSIASMADO",
+		className:
+			"text-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)]",
+	},
+	awkward_smile: {
+		label: "SORRISO SECO",
+		className:
+			"text-[var(--accent-amber)] bg-[var(--accent-amber-soft)] border-[var(--accent-amber)]",
+	},
+	skeptical: {
+		label: "CÉTICO",
+		className:
+			"text-[var(--accent-amber)] bg-[var(--accent-amber-soft)] border-[var(--accent-amber)]",
+	},
+	impressed: {
+		label: "IMPRESSIONADO",
+		className:
+			"text-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)]",
+	},
+	thinking: {
+		label: "ANALISANDO",
+		className:
+			"text-[var(--accent-cyan)] bg-[var(--accent-cyan-soft)] border-[var(--accent-cyan)]",
+	},
+};
+
+const RIGOR_LABELS: Record<PersonaRigor, string> = {
+	supportive: "Acolhedor",
+	standard: "Padrão",
+	challenging: "Desafiador",
+};
+
+type RadarItemStatus = "explored" | "focus" | "pending";
+
+interface RadarItem {
+	readonly requirement: JobRequirement;
+	readonly status: RadarItemStatus;
+}
+
+const RADAR_STATUS_META: Record<
+	RadarItemStatus,
+	{
+		readonly label: string;
+		readonly containerClass: string;
+		readonly titleClass: string;
+		readonly tagClass: string;
+	}
+> = {
+	explored: {
+		label: "EXPLORADO",
+		containerClass: "bg-[var(--bg-input)] border-[var(--border-subtle)]",
+		titleClass: "text-[var(--text-primary)]",
+		tagClass: "text-[var(--accent-emerald)]",
+	},
+	focus: {
+		label: "EM FOCO",
+		containerClass:
+			"bg-[var(--bg-surface-alt)] border-[var(--accent-amber)] font-semibold",
+		titleClass: "text-[var(--text-primary)]",
+		tagClass: "text-[var(--accent-amber)]",
+	},
+	pending: {
+		label: "PENDENTE",
+		containerClass: "bg-[var(--bg-input)] border-[var(--border-subtle)]",
+		titleClass: "text-[var(--text-secondary)]",
+		tagClass: "text-[var(--text-dim)]",
+	},
+};
+
+type FeedMessage =
+	| {
+			readonly kind: "interviewer";
+			readonly key: string;
+			readonly phase: InterviewPhase;
+			readonly content: string;
+			readonly turnLabel: string;
+	  }
+	| {
+			readonly kind: "candidate";
+			readonly key: string;
+			readonly phase: InterviewPhase;
+			readonly content: string;
+			readonly turnLabel: string;
+	  };
 
 function parseSseChunk(rawEvent: string): ParsedSseEvent | null {
 	const lines = rawEvent.split(/\r?\n/);
@@ -220,6 +316,128 @@ function completeSessionWithReport(
 	}
 }
 
+function buildRadarItems(
+	job: JobPosting,
+	persona: InterviewerPersona,
+	turnCount: number,
+	maxTurns: number,
+	isCompleted: boolean,
+): readonly RadarItem[] {
+	const focusSet = new Set(persona.focusCriteria);
+	const prioritized = [
+		...job.requirements.filter((req) => focusSet.has(req.id)),
+		...job.requirements.filter((req) => !focusSet.has(req.id)),
+	];
+
+	const total = prioritized.length;
+	const progressRatio = Math.max(0, Math.min(1, turnCount / Math.max(1, maxTurns)));
+	const activeIndex = isCompleted
+		? total
+		: Math.min(total - 1, Math.floor(progressRatio * total));
+
+	return prioritized.map((requirement, idx) => {
+		let status: RadarItemStatus = "pending";
+		if (isCompleted || idx < activeIndex) {
+			status = "explored";
+		} else if (idx === activeIndex) {
+			status = "focus";
+		}
+		return { requirement, status };
+	});
+}
+
+function buildFeedMessages(
+	turns: readonly InterviewTurn[],
+	openingQuestion: string,
+): readonly FeedMessage[] {
+	const items: FeedMessage[] = [];
+	const needsOpening =
+		turns.length === 0 || turns[0]?.speaker !== "interviewer";
+
+	if (needsOpening) {
+		items.push({
+			kind: "interviewer",
+			key: "opening-question",
+			phase: "intro",
+			content: openingQuestion,
+			turnLabel: "ABERTURA",
+		});
+	}
+
+	turns.forEach((turn, idx) => {
+		const turnNumber = String(idx + 1).padStart(2, "0");
+		switch (turn.speaker) {
+			case "interviewer":
+				items.push({
+					kind: "interviewer",
+					key: `${turn.id}-${idx}`,
+					phase: turn.phase,
+					content: turn.content,
+					turnLabel: `TURNO #${turnNumber}`,
+				});
+				break;
+			case "candidate":
+				items.push({
+					kind: "candidate",
+					key: `${turn.id}-${idx}`,
+					phase: turn.phase,
+					content: turn.content,
+					turnLabel: `TURNO #${turnNumber}`,
+				});
+				break;
+			default: {
+				const _exhaustive: never = turn;
+				return _exhaustive;
+			}
+		}
+	});
+
+	return items;
+}
+
+function renderFeedMessage(
+	msg: FeedMessage,
+	interviewerName: string,
+	isLatestInterviewer: boolean,
+) {
+	switch (msg.kind) {
+		case "candidate":
+			return (
+				<div className="ml-6 lg:ml-16 bg-[var(--accent-cyan-soft)] border border-[var(--accent-cyan)] border-r-[3px] rounded-[8px] px-3.5 py-3 space-y-1">
+					<div className="font-pixel-hud text-[9px] font-bold uppercase text-[var(--accent-cyan)]">
+						Você · {msg.turnLabel}
+					</div>
+					<p className="text-sm leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
+						{msg.content}
+					</p>
+				</div>
+			);
+		case "interviewer":
+			return (
+				<div
+					className={`rounded-[8px] px-3.5 py-3 space-y-1 ${
+						isLatestInterviewer
+							? "bg-[var(--bg-surface-alt)] border border-[var(--accent-amber)] border-l-4 text-[15px] font-medium"
+							: "bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm"
+					}`}
+				>
+					<div className="font-pixel-hud text-[9px] font-bold uppercase text-[var(--accent-amber)] flex items-center justify-between gap-2">
+						<span>
+							{interviewerName} · {isLatestInterviewer ? "AGORA" : msg.turnLabel}
+						</span>
+					</div>
+					<p className="leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
+						{msg.content}
+					</p>
+				</div>
+			);
+		default: {
+			const _exhaustive: never = msg;
+			return _exhaustive;
+		}
+	}
+}
+
 export function InterviewStage({
 	initialSession,
 	job,
@@ -244,7 +462,6 @@ export function InterviewStage({
 	const [isStreaming, setIsStreaming] = useState(false);
 	const [isEvaluating, setIsEvaluating] = useState(false);
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
-	const [historyOpen, setHistoryOpen] = useState(false);
 
 	const [isStartingDrill, setIsStartingDrill] = useState(false);
 	const [drillError, setDrillError] = useState<string | null>(null);
@@ -254,6 +471,7 @@ export function InterviewStage({
 		Readonly<Record<string, string>>
 	>({});
 
+	const feedRef = useRef<HTMLDivElement | null>(null);
 	const sessionRef = useRef<InterviewSession>(session);
 	const turnsRef = useRef<readonly InterviewTurn[]>(turns);
 	const reportRef = useRef<EvaluationReport | null>(report);
@@ -280,6 +498,17 @@ export function InterviewStage({
 		language: persona.traits.language,
 		onFinalTranscript: handleFinalTranscript,
 	});
+
+	useEffect(() => {
+		const container = feedRef.current;
+		if (!container) {
+			return;
+		}
+		container.scrollTo({
+			top: container.scrollHeight,
+			behavior: "smooth",
+		});
+	}, [turns.length, streamingMessage]);
 
 	function handleStartWeakPointsDrill() {
 		if (!report || isStartingDrill) {
@@ -321,12 +550,13 @@ export function InterviewStage({
 		}
 	}
 
-	if (report) {
+	if (report !== null) {
 		return (
 			<RetroScorecard
 				report={report}
 				job={job}
 				interviewerName={persona.displayName}
+				turns={turns}
 				onStartWeakPointsDrill={handleStartWeakPointsDrill}
 				isStartingDrill={isStartingDrill}
 				drillError={drillError}
@@ -454,6 +684,32 @@ export function InterviewStage({
 					current === questionTurnId ? null : current,
 				);
 			}
+		}
+	}
+
+	const expressionMeta = EXPRESSION_BADGE_MAP[expression];
+	const formattedTurnCount = `${String(hudState.turnCount).padStart(2, "0")}/${String(hudState.maxTurns).padStart(2, "0")}`;
+	const radarItems = buildRadarItems(
+		job,
+		persona,
+		hudState.turnCount,
+		hudState.maxTurns,
+		hudState.isCompleted,
+	);
+	const exploredCount = radarItems.filter(
+		(item) => item.status === "explored",
+	).length;
+	const activeRadarItem = radarItems.find((item) => item.status === "focus");
+	const activeFocusLabel = activeRadarItem
+		? `Foco: ${activeRadarItem.requirement.label}`
+		: undefined;
+
+	const feedMessages = buildFeedMessages(turns, persona.openingQuestion);
+	let lastInterviewerIdx = -1;
+	for (let i = feedMessages.length - 1; i >= 0; i -= 1) {
+		if (feedMessages[i]?.kind === "interviewer") {
+			lastInterviewerIdx = i;
+			break;
 		}
 	}
 
@@ -680,232 +936,357 @@ export function InterviewStage({
 		appendTranscript(candidateInput, voice.interimTranscript).trim().length > 0;
 
 	return (
-		<div className="space-y-4">
-			<OfficeScene
-				appearance={persona.appearance}
-				expression={expression}
-				isSpeaking={isStreaming || voice.isSpeaking}
-				className="max-w-[440px] mx-auto"
-			/>
-
-			<PhaseHud
-				currentPhase={phase}
-				turnCount={hudState.turnCount}
-				maxTurns={hudState.maxTurns}
-				isCompleted={hudState.isCompleted}
-			/>
-
-			<RetroDialogBox
-				speakerName={persona.displayName}
-				speakerTitle={persona.roleTitle}
-				headerAction={
-					voice.ttsSupported ? (
-						<>
-							<button
-								type="button"
-								onClick={voice.toggleAutoSpeak}
-								aria-pressed={voice.autoSpeak}
-								className={`px-2 py-1 border-2 text-xs font-pixel-display uppercase cursor-pointer ${
-									voice.autoSpeak
-										? "border-amber-400 bg-amber-950/70 text-amber-300"
-										: "border-slate-600 bg-slate-900 text-slate-400"
-								}`}
-							>
-								{voice.autoSpeak ? "🔊 Voz ON" : "🔇 Voz OFF"}
-							</button>
-							<button
-								type="button"
-								disabled={isStreaming}
-								onClick={() => {
-									if (voice.isSpeaking) {
-										voice.stopSpeaking();
-									} else {
-										voice.speak(latestInterviewerMessage);
-									}
-								}}
-								className="px-2 py-1 border-2 border-sky-400 bg-sky-950/70 text-xs font-pixel-display uppercase text-sky-200 hover:bg-sky-900/70 disabled:opacity-50 cursor-pointer"
-							>
-								{voice.isSpeaking ? "■ Parar" : "▶ Ouvir"}
-							</button>
-						</>
-					) : null
-				}
-			>
-				<p className="whitespace-pre-wrap">
-					{latestInterviewerMessage}
-					{isStreaming ? (
-						<span className="inline-block w-2 h-5 ml-1 bg-amber-400 animate-pulse align-middle" />
-					) : null}
-				</p>
-			</RetroDialogBox>
-
-			{!isStreaming && !hudState.isCompleted && activeInterviewerTurn !== null ? (
-				<SuggestedAnswerCard
-					questionTurnId={activeInterviewerTurn.id}
-					suggestedAnswer={activeInterviewerTurn.suggestedAnswer}
-					isLoading={loadingSuggestionTurnId === activeInterviewerTurn.id}
-					error={suggestionErrors[activeInterviewerTurn.id] ?? null}
-					disabled={isEvaluating}
-					onRequestSuggestion={() => {
-						void handleRequestSuggestedAnswer(activeInterviewerTurn.id);
-					}}
-				/>
-			) : null}
-
-			{turns.length > 0 ? (
-				<div className="pixel-panel p-3">
-					<button
-						type="button"
-						onClick={() => setHistoryOpen((prev) => !prev)}
-						className="w-full flex items-center justify-between font-pixel-display text-[10px] uppercase text-slate-300 hover:text-amber-300"
+		<div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+			<header className="shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] px-3.5 lg:px-6 py-2.5 flex items-center justify-between gap-2.5">
+				<div className="flex items-center gap-2 min-w-0">
+					<Link
+						href="/"
+						aria-label="Voltar para o início"
+						title="Voltar"
+						className="w-[30px] h-[30px] rounded-[3px] bg-[var(--bg-surface-alt)] border border-[var(--border-subtle)] hover:border-[var(--accent-amber)] text-[var(--text-primary)] grid place-items-center shrink-0 transition-colors"
 					>
-						<span>Histórico da Conversa ({turns.length} turnos)</span>
-						<span>{historyOpen ? "▲ Ocultar" : "▼ Expandir"}</span>
-					</button>
-
-					{historyOpen ? (
-						<div className="mt-3 pt-3 border-t-2 border-slate-800 space-y-2 max-h-72 overflow-y-auto pr-1">
-							{turns.map((turn, idx) => {
-								switch (turn.speaker) {
-									case "interviewer":
-										return (
-											<div
-												key={`${turn.id}-${idx}`}
-												className="p-2 border border-slate-700 bg-slate-900/70"
-											>
-												<div className="font-pixel-display text-[10px] text-amber-400 uppercase">
-													{persona.displayName}
-												</div>
-												<p className="text-lg text-slate-200 whitespace-pre-wrap mt-0.5">
-													{turn.content}
-												</p>
-											</div>
-										);
-									case "candidate":
-										return (
-											<div
-												key={`${turn.id}-${idx}`}
-												className="p-2 border border-sky-800 bg-sky-950/30"
-											>
-												<div className="font-pixel-display text-[10px] text-sky-400 uppercase">
-													Você
-												</div>
-												<p className="text-lg text-slate-200 whitespace-pre-wrap mt-0.5">
-													{turn.content}
-												</p>
-											</div>
-										);
-									default: {
-										const _exhaustive: never = turn;
-										return _exhaustive;
-									}
-								}
-							})}
-						</div>
-					) : null}
+						<ArrowLeftIcon size={15} />
+					</Link>
+					<h1 className="font-bold text-sm truncate">{job.title}</h1>
+					<span className="font-pixel-hud text-[10px] font-bold text-[var(--accent-amber)] bg-[var(--bg-input)] border border-[var(--border-subtle)] px-2 py-1 rounded-[3px] whitespace-nowrap shrink-0">
+						{formattedTurnCount}
+					</span>
 				</div>
-			) : null}
 
-			{errorMessage ? (
-				<div
-					role="alert"
-					className="pixel-panel border-rose-500 bg-rose-950/60 p-3 text-rose-200 text-lg"
+				<div className="hidden lg:flex items-center">
+					<PhaseHud
+						variant="desktop"
+						currentPhase={phase}
+						turnCount={hudState.turnCount}
+						maxTurns={hudState.maxTurns}
+						isCompleted={hudState.isCompleted}
+					/>
+				</div>
+
+				<button
+					type="button"
+					onClick={handleEvaluate}
+					disabled={isStreaming || isEvaluating}
+					className="font-pixel-hud text-[10px] font-bold text-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] border border-[var(--accent-emerald)] rounded-[3px] px-2.5 py-1.5 whitespace-nowrap shrink-0 cursor-pointer hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed transition"
 				>
-					{errorMessage}
-				</div>
-			) : null}
-
-			{voice.voiceError ? (
-				<div
-					role="status"
-					className="pixel-panel border-amber-400 bg-amber-950/60 p-3 text-amber-200 text-base flex items-center justify-between gap-2"
-				>
-					<span>{voice.voiceError}</span>
-					<button
-						type="button"
-						onClick={voice.clearVoiceError}
-						className="border border-amber-400 px-2 py-0.5 text-xs font-pixel-display uppercase cursor-pointer"
-					>
-						OK
-					</button>
-				</div>
-			) : null}
-
-			<form onSubmit={handleSubmitTurn} className="pixel-panel p-4 space-y-3">
-				<div className="flex flex-wrap items-center justify-between gap-2">
-					<label
-						htmlFor="candidate-response"
-						className="block font-pixel-display text-[10px] uppercase text-slate-300"
-					>
-						Sua Resposta ({persona.traits.language})
-					</label>
-
-					{voice.sttSupported ? (
-						<button
-							type="button"
-							disabled={isStreaming || isEvaluating || hudState.isCompleted}
-							onClick={voice.toggleListening}
-							aria-pressed={voice.isListening}
-							className={`px-3 py-1 border-2 font-pixel-display text-[10px] uppercase flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
-								voice.isListening
-									? "border-rose-400 bg-rose-950/80 text-rose-200 animate-pulse"
-									: "border-sky-400 bg-sky-950/70 text-sky-200 hover:bg-sky-900/70"
-							}`}
-						>
-							{voice.isListening ? "● REC — Parar Microfone" : "🎤 Responder por Voz"}
-						</button>
+					{isEvaluating ? (
+						"Avaliando..."
 					) : (
-						<span className="text-sm text-slate-500">
-							Microfone indisponível neste navegador (use Chrome/Edge ou digite)
-						</span>
+						<>
+							<span className="sm:hidden">Avaliar</span>
+							<span className="hidden sm:inline">Encerrar e Avaliar</span>
+						</>
 					)}
-				</div>
+				</button>
+			</header>
 
-				<textarea
-					id="candidate-response"
-					rows={4}
-					value={candidateInput}
-					onChange={(e) => setCandidateInput(e.target.value)}
-					disabled={isStreaming || isEvaluating || hudState.isCompleted}
-					placeholder={
-						voice.isListening
-							? "Ouvindo sua voz... fale naturalmente e clique em Parar ou Enviar."
-							: "Digite sua resposta ou clique em Responder por Voz..."
-					}
-					className="w-full bg-slate-950 border-2 border-slate-700 p-3 text-xl text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-amber-400 disabled:opacity-50"
-				/>
+			<div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden lg:px-6 lg:py-[18px] lg:gap-5">
+				<aside className="lg:w-[410px] shrink-0 bg-[var(--bg-surface)] border-b lg:border border-[var(--border-subtle)] lg:rounded-[8px] px-3.5 py-2.5 lg:p-4 flex flex-col gap-2.5 lg:gap-3.5 lg:min-h-0">
+					<div className="flex flex-row lg:flex-col items-center lg:items-stretch gap-3 shrink-0">
+						<OfficeScene
+							appearance={persona.appearance}
+							expression={expression}
+							isSpeaking={isStreaming || voice.isSpeaking}
+							className="w-[124px] lg:w-full shrink-0"
+						/>
 
-				{voice.isListening && voice.interimTranscript ? (
-					<div
-						aria-live="polite"
-						className="border-2 border-sky-700 bg-sky-950/40 px-3 py-2 text-lg text-sky-200"
-					>
-						<span className="font-pixel-display text-[9px] uppercase text-sky-400 mr-2">
-							Transcrevendo:
-						</span>
-						{voice.interimTranscript}
+						<div className="flex-1 min-w-0 flex flex-col gap-1.5">
+							<div>
+								<div className="text-[15px] font-bold text-[var(--text-primary)] truncate">
+									{persona.displayName}
+								</div>
+								<div className="hidden lg:block text-xs text-[var(--text-secondary)] truncate">
+									{persona.roleTitle} · Rigor {RIGOR_LABELS[persona.traits.rigor]}
+								</div>
+							</div>
+
+							<div className="flex items-center flex-wrap gap-1.5">
+								<span
+									className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-[3px] border font-pixel-hud text-[10px] font-bold tracking-wide whitespace-nowrap ${expressionMeta.className}`}
+								>
+									<span className="w-1.5 h-1.5 bg-current inline-block" />
+									{expressionMeta.label}
+								</span>
+
+								{voice.ttsSupported ? (
+									<>
+										<button
+											type="button"
+											onClick={voice.toggleAutoSpeak}
+											aria-pressed={voice.autoSpeak}
+											title="Alternar voz automática"
+											className={`inline-flex items-center gap-1 px-2 py-1 rounded-[3px] border font-pixel-hud text-[9px] font-bold cursor-pointer transition-colors ${
+												voice.autoSpeak
+													? "bg-[var(--accent-cyan-soft)] border-[var(--accent-cyan)] text-[var(--accent-cyan)]"
+													: "bg-[var(--bg-input)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
+											}`}
+										>
+											<span className="inline-flex items-end gap-[2px] h-3 mr-0.5">
+												{[0, 1, 2, 3].map((barIdx) => (
+													<span
+														key={barIdx}
+														className={
+															voice.autoSpeak
+																? "wave-bar"
+																: "w-[2.5px] h-[3px] bg-current opacity-40"
+														}
+													/>
+												))}
+											</span>
+											<span>{voice.autoSpeak ? "VOZ ON" : "MUDO"}</span>
+										</button>
+
+										<button
+											type="button"
+											disabled={isStreaming}
+											onClick={() => {
+												if (voice.isSpeaking) {
+													voice.stopSpeaking();
+												} else {
+													voice.speak(latestInterviewerMessage);
+												}
+											}}
+											aria-label={
+												voice.isSpeaking
+													? "Parar áudio do entrevistador"
+													: "Ouvir última pergunta novamente"
+											}
+											title={voice.isSpeaking ? "Parar áudio" : "Ouvir pergunta"}
+											className={`w-[26px] h-[26px] rounded-[3px] border grid place-items-center cursor-pointer disabled:opacity-50 transition-colors ${
+												voice.isSpeaking
+													? "bg-[var(--accent-amber-soft)] border-[var(--accent-amber)] text-[var(--accent-amber)]"
+													: "bg-[var(--bg-surface-alt)] border-[var(--border-subtle)] hover:border-[var(--accent-cyan)] text-[var(--text-secondary)] hover:text-[var(--accent-cyan)]"
+											}`}
+										>
+											<ReplayIcon size={13} />
+										</button>
+									</>
+								) : null}
+							</div>
+						</div>
 					</div>
-				) : null}
 
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<button
-						type="button"
-						onClick={handleEvaluate}
-						disabled={isStreaming || isEvaluating}
-						className="px-4 py-2 border-2 border-emerald-500 bg-emerald-950/70 font-pixel-display text-xs uppercase text-emerald-300 hover:bg-emerald-900/80 disabled:opacity-50"
-					>
-						{isEvaluating ? "Avaliando..." : "Encerrar e Avaliar"}
-					</button>
+					<div className="lg:hidden">
+						<PhaseHud
+							variant="mobile"
+							currentPhase={phase}
+							turnCount={hudState.turnCount}
+							maxTurns={hudState.maxTurns}
+							isCompleted={hudState.isCompleted}
+							focusLabel={activeFocusLabel}
+						/>
+					</div>
 
-					<button
-						type="submit"
-						disabled={!canSubmit}
-						className="pixel-button bg-amber-400 text-slate-950 font-bold px-4 py-2 text-base disabled:opacity-50"
+					<div className="hidden lg:flex lg:flex-col gap-2 mt-1 min-h-0 overflow-y-auto pr-0.5">
+						<div className="flex items-center justify-between gap-2 shrink-0">
+							<span className="font-pixel-hud text-[10px] uppercase text-[var(--text-secondary)]">
+								Radar da Vaga
+							</span>
+							<span className="font-tech-mono text-[10px] text-[var(--accent-emerald)]">
+								{exploredCount} DE {radarItems.length} EXPLORADOS
+							</span>
+						</div>
+
+						{radarItems.map((item) => {
+							const meta = RADAR_STATUS_META[item.status];
+							return (
+								<div
+									key={item.requirement.id}
+									className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[3px] border text-xs ${meta.containerClass}`}
+								>
+									<span className={`truncate ${meta.titleClass}`}>
+										{item.requirement.label}
+									</span>
+									<span
+										className={`font-pixel-hud text-[9px] whitespace-nowrap shrink-0 ${meta.tagClass}`}
+									>
+										{meta.label}
+									</span>
+								</div>
+							);
+						})}
+					</div>
+				</aside>
+
+				<section className="flex-1 flex flex-col min-h-0 overflow-hidden lg:bg-[var(--bg-surface)] lg:border lg:border-[var(--border-subtle)] lg:rounded-[8px]">
+					<div
+						ref={feedRef}
+						className="flex-1 overflow-y-auto px-3.5 py-3.5 lg:px-6 lg:py-5 space-y-3 lg:space-y-4 bg-[var(--bg-canvas)]"
+						aria-live="polite"
 					>
-						{isStreaming ? "Aguardando..." : "Enviar Resposta"}
-					</button>
-				</div>
-			</form>
+						{feedMessages.map((msg, idx) => {
+							const prevMsg = idx > 0 ? feedMessages[idx - 1] : undefined;
+							const showPhaseDivider =
+								prevMsg !== undefined && msg.phase !== prevMsg.phase;
+							const isLatestInterviewer =
+								msg.kind === "interviewer" &&
+								streamingMessage === null &&
+								idx === lastInterviewerIdx;
+
+							return (
+								<div key={msg.key} className="space-y-3 lg:space-y-4">
+									{showPhaseDivider ? (
+										<div className="flex items-center gap-2 font-pixel-hud text-[9px] uppercase text-[var(--accent-amber)]">
+											<span className="flex-1 h-px bg-[var(--border-subtle)]" />
+											<span>&gt; FASE: {getPhaseLabel(msg.phase)}</span>
+											<span className="flex-1 h-px bg-[var(--border-subtle)]" />
+										</div>
+									) : null}
+
+									{renderFeedMessage(
+										msg,
+										persona.displayName,
+										isLatestInterviewer,
+									)}
+
+									{isLatestInterviewer &&
+									!isStreaming &&
+									!hudState.isCompleted &&
+									activeInterviewerTurn !== null ? (
+										<SuggestedAnswerCard
+											questionTurnId={activeInterviewerTurn.id}
+											suggestedAnswer={activeInterviewerTurn.suggestedAnswer}
+											isLoading={
+												loadingSuggestionTurnId === activeInterviewerTurn.id
+											}
+											error={
+												suggestionErrors[activeInterviewerTurn.id] ?? null
+											}
+											disabled={isEvaluating}
+											onRequestSuggestion={() => {
+												void handleRequestSuggestedAnswer(
+													activeInterviewerTurn.id,
+												);
+											}}
+										/>
+									) : null}
+								</div>
+							);
+						})}
+
+						{streamingMessage !== null ? (
+							<div className="rounded-[8px] px-3.5 py-3 space-y-1 bg-[var(--bg-surface-alt)] border border-[var(--accent-amber)] border-l-4 text-[15px] font-medium">
+								<div className="font-pixel-hud text-[9px] font-bold uppercase text-[var(--accent-amber)] flex items-center justify-between gap-2">
+									<span>{persona.displayName} · RESPONDENDO</span>
+									<span className="animate-pulse">▌</span>
+								</div>
+								<p className="leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap">
+									{streamingMessage}
+									<span
+										aria-hidden="true"
+										className="inline-block ml-0.5 text-[var(--accent-amber)] animate-pulse"
+									>
+										▌
+									</span>
+								</p>
+							</div>
+						) : null}
+					</div>
+
+					<div className="shrink-0 bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] px-3 py-2.5 lg:px-[18px] lg:py-3.5 space-y-2 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+						{errorMessage ? (
+							<div
+								role="alert"
+								className="bg-[var(--accent-rose-soft)] border border-[var(--accent-rose)] rounded-[3px] px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs text-[var(--text-primary)]"
+							>
+								<span className="min-w-0">{errorMessage}</span>
+								<button
+									type="button"
+									onClick={() => setErrorMessage(null)}
+									aria-label="Fechar erro"
+									className="shrink-0 text-[var(--accent-rose)] hover:text-[var(--text-primary)] cursor-pointer p-0.5"
+								>
+									<CloseIcon size={13} />
+								</button>
+							</div>
+						) : null}
+
+						{voice.voiceError ? (
+							<div
+								role="status"
+								className="bg-[var(--accent-amber-soft)] border border-[var(--accent-amber)] rounded-[3px] px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs text-[var(--text-primary)]"
+							>
+								<span className="min-w-0">{voice.voiceError}</span>
+								<button
+									type="button"
+									onClick={voice.clearVoiceError}
+									aria-label="Fechar aviso de voz"
+									className="shrink-0 font-pixel-hud text-[9px] uppercase text-[var(--accent-amber)] border border-[var(--accent-amber)] rounded-[3px] px-1.5 py-0.5 cursor-pointer"
+								>
+									OK
+								</button>
+							</div>
+						) : null}
+
+						{voice.isListening ? (
+							<div
+								aria-live="polite"
+								className="bg-[var(--accent-rose-soft)] border border-[var(--accent-rose)] rounded-[3px] px-2.5 py-1.5 flex items-center gap-2 text-xs text-[var(--text-primary)]"
+							>
+								<span className="rec-dot" />
+								<span className="truncate">
+									{voice.interimTranscript
+										? `“${voice.interimTranscript}”`
+										: "Ouvindo sua voz... fale naturalmente."}
+								</span>
+							</div>
+						) : null}
+
+						<form
+							onSubmit={handleSubmitTurn}
+							className="flex items-center gap-2"
+						>
+							{voice.sttSupported ? (
+								<button
+									type="button"
+									disabled={
+										isStreaming || isEvaluating || hudState.isCompleted
+									}
+									onClick={voice.toggleListening}
+									aria-pressed={voice.isListening}
+									aria-label={
+										voice.isListening
+											? "Parar gravação de voz"
+											: "Responder por voz"
+									}
+									className={`h-11 px-3 rounded-[3px] border-[1.5px] font-pixel-hud text-[10px] font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors ${
+										voice.isListening
+											? "bg-[var(--accent-rose)] border-[var(--accent-rose)] text-[#0b0e17]"
+											: "bg-[var(--accent-cyan-soft)] border-[var(--accent-cyan)] text-[var(--accent-cyan)]"
+									}`}
+								>
+									<MicIcon size={14} />
+									<span>{voice.isListening ? "PARAR" : "VOZ"}</span>
+								</button>
+							) : null}
+
+							<input
+								id="candidate-response"
+								type="text"
+								value={candidateInput}
+								onChange={(e) => setCandidateInput(e.target.value)}
+								disabled={isStreaming || isEvaluating || hudState.isCompleted}
+								autoComplete="off"
+								aria-label={`Sua resposta (${persona.traits.language})`}
+								placeholder={
+									voice.isListening
+										? "Ouvindo sua voz..."
+										: "Ou digite aqui..."
+								}
+								className="neo-input flex-1 h-11 px-3 text-sm min-w-0 disabled:opacity-50"
+							/>
+
+							<button
+								type="submit"
+								disabled={!canSubmit}
+								className="neo-btn-primary h-11 px-3.5 text-sm shrink-0 whitespace-nowrap"
+							>
+								{isStreaming ? "Aguardando..." : "Enviar →"}
+							</button>
+						</form>
+					</div>
+				</section>
+			</div>
 		</div>
 	);
 }

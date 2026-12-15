@@ -42,78 +42,55 @@ export default function SessionPage() {
 	switch (loadState.kind) {
 		case "loading":
 			return (
-				<main className="min-h-screen bg-slate-950 text-slate-100 py-8 px-4">
-					<div className="max-w-4xl mx-auto">
-						<section className="pixel-panel p-6 text-center space-y-3">
-							<p className="font-pixel-display text-[10px] uppercase text-amber-400">
-								Simulador de Entrevista 8-Bit
-							</p>
-							<p className="font-pixel-display text-xs text-slate-200">
-								Carregando sessão...
-							</p>
-						</section>
-					</div>
+				<main className="min-h-dvh w-full flex items-center justify-center p-4 bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+					<section className="neo-card border-[1.5px] border-[var(--border-pixel)] max-w-md w-full p-6 text-center space-y-3">
+						<p className="font-pixel-hud text-[10px] uppercase tracking-wider text-[var(--accent-amber)]">
+							Simulador de Entrevista 8-Bit
+						</p>
+						<p className="text-sm font-medium text-[var(--text-secondary)]">
+							Carregando sessão...
+						</p>
+					</section>
 				</main>
 			);
 		case "not_found":
 			return (
-				<main className="min-h-screen bg-slate-950 text-slate-100 py-8 px-4">
-					<div className="max-w-4xl mx-auto">
-						<section className="pixel-panel p-6 text-center space-y-4">
-							<p className="font-pixel-display text-[10px] uppercase text-amber-400">
-								Simulador de Entrevista 8-Bit
-							</p>
-							<h1 className="font-pixel-display text-sm text-rose-300">
-								Sessão não encontrada neste navegador
-							</h1>
-							<p className="text-lg text-slate-300">
-								As sessões são salvas localmente neste navegador. Crie uma nova
-								entrevista na página inicial para continuar.
-							</p>
-							<div>
-								<Link
-									href="/"
-									className="pixel-button inline-block bg-amber-400 text-slate-950 font-bold px-4 py-2 text-base"
-								>
-									Voltar para o Início
-								</Link>
-							</div>
-						</section>
-					</div>
+				<main className="min-h-dvh w-full flex items-center justify-center p-4 bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+					<section className="neo-card border-[1.5px] border-[var(--border-pixel)] max-w-md w-full p-6 text-center space-y-4">
+						<p className="font-pixel-hud text-[10px] uppercase tracking-wider text-[var(--accent-amber)]">
+							Simulador de Entrevista 8-Bit
+						</p>
+						<h1 className="text-lg font-bold text-[var(--accent-rose)]">
+							Sessão não encontrada neste navegador
+						</h1>
+						<p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+							As sessões são salvas localmente neste navegador. Crie uma nova
+							entrevista na página inicial para continuar.
+						</p>
+						<div className="pt-1">
+							<Link
+								href="/"
+								className="neo-btn-primary px-5 py-2.5 text-sm"
+							>
+								Voltar para o Início
+							</Link>
+						</div>
+					</section>
 				</main>
 			);
 		case "ready": {
 			const { bundle } = loadState;
 			return (
-				<main className="min-h-screen bg-slate-950 text-slate-100 py-8 px-4">
-					<div className="max-w-4xl mx-auto space-y-6">
-						<header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b-2 border-slate-800 pb-4">
-							<div>
-								<p className="font-pixel-display text-[10px] uppercase text-amber-400">
-									Simulador de Entrevista 8-Bit
-								</p>
-								<h1 className="font-pixel-display text-base text-slate-100 mt-1">
-									{bundle.job.title} — {bundle.job.company}
-								</h1>
-							</div>
-							<Link
-								href="/"
-								className="pixel-button self-start sm:self-auto shrink-0 whitespace-nowrap bg-slate-800 text-slate-100 font-bold px-3 py-1.5 text-sm"
-							>
-								← Início
-							</Link>
-						</header>
-
-						<InterviewStage
-							key={bundle.session.id}
-							initialSession={bundle.session}
-							job={bundle.job}
-							persona={bundle.persona}
-							initialTurns={bundle.turns}
-							initialReport={bundle.report}
-							onBundleChange={saveSessionBundle}
-						/>
-					</div>
+				<main className="h-dvh w-full overflow-hidden flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+					<InterviewStage
+						key={bundle.session.id}
+						initialSession={bundle.session}
+						job={bundle.job}
+						persona={bundle.persona}
+						initialTurns={bundle.turns}
+						initialReport={bundle.report}
+						onBundleChange={saveSessionBundle}
+					/>
 				</main>
 			);
 		}
